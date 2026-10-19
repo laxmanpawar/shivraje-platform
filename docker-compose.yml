@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: shivraje
+      POSTGRES_PASSWORD: shivraje
+      POSTGRES_DB: shivraje
+    ports:
+      - "5432:5432"
+    volumes:
+      - shivraje_pg:/var/lib/postgresql/data
+
+volumes:
+  shivraje_pg:

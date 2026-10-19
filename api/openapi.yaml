@@ -1,0 +1,834 @@
+openapi: 3.0.3
+info:
+  title: Shivraje Platform API
+  version: 1.0.0
+  description: Workforce assignment, approval, and employee ledger.
+servers:
+  - url: /api/v1
+tags:
+  - name: Auth
+  - name: Sites
+  - name: Employees
+  - name: Rates
+  - name: Finance
+  - name: Me
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Tokens
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refresh
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        "200":
+          description: Rotated tokens
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      responses:
+        "200":
+          description: OK
+  /auth/me:
+    get:
+      tags: [Auth]
+      operationId: me
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: "#/components/schemas/User"
+  /dashboard:
+    get:
+      tags: [Sites]
+      operationId: getDashboard
+      responses:
+        "200":
+          description: Counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Dashboard"
+  /sites:
+    get:
+      tags: [Sites]
+      operationId: listSites
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+          description: Search across project, beneficiary, address, capacity, and status
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: pageSize
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 10 }
+        - in: query
+          name: sort
+          schema:
+            type: string
+            enum: [projectNo, beneficiaryName, beneficiaryId, address, completionDate, pumpCapacity, status, createdAt]
+        - in: query
+          name: order
+          schema: { type: string, enum: [asc, desc] }
+      responses:
+        "200":
+          description: Site list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sites:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Site"
+                  total: { type: integer }
+                  totalAll: { type: integer }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+    post:
+      tags: [Sites]
+      operationId: createSite
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SiteInput"
+      responses:
+        "201":
+          description: Created
+  /history-import:
+    post:
+      tags: [Sites]
+      operationId: importHistory
+      description: Imports the uploaded history workbook, including the Total_sites worksheet when present.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: History import counts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  employeesCreated: { type: integer }
+                  employeesUpdated: { type: integer }
+                  sitesCreated: { type: integer }
+                  sitesMatched: { type: integer }
+                  assignments: { type: integer }
+                  assignmentsUpdated: { type: integer }
+                  payments: { type: integer }
+                  skipped: { type: integer }
+  /sites/import-template:
+    get:
+      tags: [Sites]
+      operationId: downloadSiteImportTemplate
+      responses:
+        "200":
+          description: Excel workbook with the site import columns and one example row
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+  /sites/imports:
+    post:
+      tags: [Sites]
+      operationId: importSites
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: Import result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportResult"
+  /sites/{id}:
+    get:
+      tags: [Sites]
+      operationId: getSite
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Site detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SiteDetail"
+    put:
+      tags: [Sites]
+      operationId: updateSite
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SiteInput"
+      responses:
+        "200": { description: Updated }
+    delete:
+      tags: [Sites]
+      operationId: deleteSite
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { description: Deleted }
+        "409": { description: Site has assignments }
+  /sites/bulk-delete:
+    post:
+      tags: [Sites]
+      operationId: deleteSites
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids:
+                  type: array
+                  items: { type: string }
+      responses:
+        "200": { description: Deleted rows and per-row errors }
+  /sites/{id}/assign:
+    post:
+      tags: [Sites]
+      operationId: assignSite
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignRequest"
+      responses:
+        "200":
+          description: Assignment snapshot
+  /sites/{id}/start:
+    post:
+      tags: [Sites]
+      operationId: startSite
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { description: OK }
+  /sites/{id}/block:
+    post:
+      tags: [Sites]
+      operationId: blockSite
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonRequest"
+      responses:
+        "200": { description: OK }
+  /sites/{id}/resume:
+    post:
+      tags: [Sites]
+      operationId: resumeSite
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { description: OK }
+  /sites/{id}/complete:
+    post:
+      tags: [Sites]
+      operationId: completeSite
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                completionDate: { type: string }
+      responses:
+        "200": { description: OK }
+  /sites/{id}/approve:
+    post:
+      tags: [Sites]
+      operationId: approveSite
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { description: Posted }
+  /sites/{id}/reject:
+    post:
+      tags: [Sites]
+      operationId: rejectSite
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonRequest"
+      responses:
+        "200": { description: OK }
+  /assignments/wage-preview:
+    post:
+      tags: [Rates]
+      operationId: wagePreview
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WagePreviewRequest"
+      responses:
+        "200":
+          description: Preview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WagePreview"
+  /employees:
+    get:
+      tags: [Employees]
+      operationId: listEmployees
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: pageSize
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 10 }
+        - in: query
+          name: sort
+          schema:
+            type: string
+            enum: [employeeCode, fullName, mobile, workerRole, createdAt]
+        - in: query
+          name: order
+          schema: { type: string, enum: [asc, desc] }
+      responses:
+        "200":
+          description: Employees
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  employees:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Employee"
+                  total: { type: integer }
+                  totalAll: { type: integer }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+    post:
+      tags: [Employees]
+      operationId: createEmployee
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeInput"
+      responses:
+        "201": { description: Created }
+  /employees/{id}:
+    put:
+      tags: [Employees]
+      operationId: updateEmployee
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmployeeInput"
+      responses:
+        "200": { description: Updated }
+    delete:
+      tags: [Employees]
+      operationId: deleteEmployee
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { description: Deleted }
+        "409": { description: Employee still has work history }
+  /employees/bulk-delete:
+    post:
+      tags: [Employees]
+      operationId: deleteEmployees
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids:
+                  type: array
+                  items: { type: string }
+      responses:
+        "200": { description: Deleted rows and per-row errors }
+  /employees/{id}/ledger:
+    get:
+      tags: [Finance]
+      operationId: getEmployeeLedger
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Ledger
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ledger"
+  /rate-templates:
+    get:
+      tags: [Rates]
+      operationId: listRateTemplates
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer }
+        - in: query
+          name: pageSize
+          schema: { type: integer }
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: sort
+          schema: { type: string, enum: [name, version, createdAt] }
+        - in: query
+          name: order
+          schema: { type: string, enum: [asc, desc] }
+      responses:
+        "200":
+          description: Templates
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  templates:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RateTemplate"
+    post:
+      tags: [Rates]
+      operationId: createRateTemplate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RateTemplateInput"
+      responses:
+        "201": { description: Created }
+  /rate-templates/{id}:
+    put:
+      tags: [Rates]
+      operationId: updateRateTemplate
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RateTemplateInput"
+      responses:
+        "200": { description: New current version created; previous versions remain available to assignments }
+    delete:
+      tags: [Rates]
+      operationId: deleteRateTemplate
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { description: Deleted }
+        "409": { description: Rate card is referenced by assignment history }
+  /payments:
+    get:
+      tags: [Finance]
+      operationId: listPayments
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer }
+        - in: query
+          name: pageSize
+          schema: { type: integer }
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: sort
+          schema: { type: string, enum: [occurredAt, amountPaise, method, description, reference, fullName, employeeCode] }
+        - in: query
+          name: order
+          schema: { type: string, enum: [asc, desc] }
+      responses:
+        "200":
+          description: Payments, newest first by default
+    post:
+      tags: [Finance]
+      operationId: createPayment
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentInput"
+      responses:
+        "201": { description: Created }
+  /payments/{id}:
+    put:
+      tags: [Finance]
+      operationId: updatePayment
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentInput"
+      responses:
+        "200": { description: Updated with the corresponding ledger entry }
+    delete:
+      tags: [Finance]
+      operationId: deletePayment
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { description: Deleted with the corresponding ledger entry }
+  /reports/earnings:
+    get:
+      tags: [Finance]
+      operationId: reportEarnings
+      responses:
+        "200":
+          description: Rows
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rows:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/EarningsRow"
+  /me/sites:
+    get:
+      tags: [Me]
+      operationId: mySites
+      responses:
+        "200": { description: Assigned sites }
+  /me/ledger:
+    get:
+      tags: [Me]
+      operationId: myLedger
+      responses:
+        "200":
+          description: Own ledger
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ledger"
+components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        employeeCode: { type: string }
+        mobile: { type: string }
+        fullName: { type: string }
+        role: { type: string }
+        employeeId: { type: string }
+    LoginRequest:
+      type: object
+      required: [identifier, password]
+      properties:
+        identifier: { type: string }
+        password: { type: string }
+    LoginResponse:
+      type: object
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        user:
+          $ref: "#/components/schemas/User"
+    Site:
+      type: object
+      properties:
+        id: { type: string }
+        projectNo: { type: string, nullable: true }
+        beneficiaryId: { type: string }
+        beneficiaryName: { type: string }
+        contactNo: { type: string, nullable: true }
+        city: { type: string, nullable: true }
+        tehsil: { type: string, nullable: true }
+        address: { type: string, nullable: true }
+        completionDate: { type: string, nullable: true }
+        aging: { type: integer, nullable: true }
+        pumpCapacity: { type: string, nullable: true, enum: ["3HP", "5HP", "7.5HP", "10HP"] }
+        status: { type: string }
+        createdAt: { type: string }
+        createdBy: { type: string, nullable: true }
+        updatedBy: { type: string, nullable: true }
+    SiteInput:
+      type: object
+      properties:
+        projectNo: { type: string }
+        beneficiaryId: { type: string }
+        beneficiaryName: { type: string }
+        contactNo: { type: string }
+        city: { type: string }
+        tehsil: { type: string }
+        address: { type: string }
+        completionDate: { type: string }
+        aging: { type: integer }
+        pumpCapacity: { type: string, enum: ["3HP", "5HP", "7.5HP", "10HP"] }
+    SiteDetail:
+      type: object
+      properties:
+        site:
+          $ref: "#/components/schemas/Site"
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/StatusHistory"
+        team:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamMember"
+    StatusHistory:
+      type: object
+      properties:
+        from: { type: string, nullable: true }
+        to: { type: string }
+        reason: { type: string, nullable: true }
+        at: { type: string }
+    TeamMember:
+      type: object
+      properties:
+        employeeId: { type: string }
+        fullName: { type: string }
+        employeeCode: { type: string }
+        role: { type: string }
+        earningPaise: { type: integer, format: int64 }
+        assignmentId: { type: string }
+        assignmentVersion: { type: integer }
+        sitePoolPaise: { type: integer, format: int64 }
+        helperSharePaise: { type: integer, format: int64 }
+        installerEarningPaise: { type: integer, format: int64 }
+        assignmentStatus: { type: string }
+    AssignRequest:
+      type: object
+      required: [templateVersionId, installerId]
+      properties:
+        templateVersionId: { type: string }
+        installerId: { type: string }
+        helperIds:
+          type: array
+          items: { type: string }
+    ReasonRequest:
+      type: object
+      properties:
+        reason: { type: string }
+    WagePreviewRequest:
+      type: object
+      properties:
+        templateVersionId: { type: string }
+        capacity: { type: string }
+        helperIds:
+          type: array
+          items: { type: string }
+    WagePreview:
+      type: object
+      properties:
+        sitePoolPaise: { type: integer, format: int64 }
+        helperSharePaise: { type: integer, format: int64 }
+        helperCount: { type: integer }
+        helperTotalPaise: { type: integer, format: int64 }
+        installerEarningPaise: { type: integer, format: int64 }
+        estimated: { type: boolean }
+    ImportResult:
+      type: object
+      properties:
+        upserted: { type: integer }
+        errors: { type: integer }
+    Employee:
+      type: object
+      properties:
+        id: { type: string }
+        employeeCode: { type: string }
+        fullName: { type: string }
+        mobile: { type: string }
+        workerRole: { type: string }
+        openingBalancePaise: { type: integer, format: int64 }
+        isActive: { type: boolean }
+    EmployeeInput:
+      type: object
+      properties:
+        employeeCode: { type: string }
+        fullName: { type: string }
+        mobile: { type: string }
+        workerRole: { type: string }
+        password: { type: string }
+        userRole: { type: string }
+    RateRule:
+      type: object
+      properties:
+        capacity: { type: string }
+        sitePoolPaise: { type: integer, format: int64 }
+        helperSharePaise: { type: integer, format: int64 }
+    RateTemplate:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        currentVersionId: { type: string }
+        version: { type: integer }
+        rules:
+          type: array
+          items:
+            $ref: "#/components/schemas/RateRule"
+    RateTemplateInput:
+      type: object
+      properties:
+        name: { type: string }
+        rules:
+          type: array
+          items:
+            $ref: "#/components/schemas/RateRule"
+    PaymentInput:
+      type: object
+      required: [employeeId, amountPaise, method, description]
+      properties:
+        employeeId: { type: string }
+        amountPaise: { type: integer, format: int64 }
+        method: { type: string }
+        reference: { type: string }
+        description: { type: string }
+        occurredAt: { type: string }
+    LedgerEntry:
+      type: object
+      properties:
+        id: { type: string }
+        type: { type: string }
+        amountPaise: { type: integer, format: int64 }
+        description: { type: string }
+        occurredAt: { type: string }
+        balancePaise: { type: integer, format: int64 }
+    Ledger:
+      type: object
+      properties:
+        employeeId: { type: string }
+        fullName: { type: string }
+        employeeCode: { type: string }
+        openingBalancePaise: { type: integer, format: int64 }
+        balancePaise: { type: integer, format: int64 }
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/LedgerEntry"
+    EarningsRow:
+      type: object
+      properties:
+        fullName: { type: string }
+        employeeCode: { type: string }
+        earnedPaise: { type: integer, format: int64 }
+        paidPaise: { type: integer, format: int64 }
+        balancePaise: { type: integer, format: int64 }
+    WorkforceRow:
+      type: object
+      properties:
+        id: { type: string }
+        fullName: { type: string }
+        assigned: { type: integer }
+        completed: { type: integer }
+        paidPaise: { type: integer, format: int64 }
+        balancePaise: { type: integer, format: int64 }
+    Dashboard:
+      type: object
+      properties:
+        totalSites: { type: integer }
+        unassigned: { type: integer }
+        assigned: { type: integer }
+        inProgress: { type: integer }
+        blocked: { type: integer }
+        completed: { type: integer }
+        approved: { type: integer }
+        delayed: { type: integer }
+        awaitingApproval: { type: integer }
+        workforce:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkforceRow"
