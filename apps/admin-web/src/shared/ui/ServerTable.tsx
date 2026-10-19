@@ -39,7 +39,7 @@ export function ServerTable<T extends RowWithId>({
 }: {
   columns: Array<ServerColumn<T>>;
   fetchPage: (query: TableQuery) => Promise<TablePage<T>>;
-  extra?: Pick<TableQuery, "status">;
+  extra?: Pick<TableQuery, "status" | "startDate" | "endDate">;
   reloadToken?: number;
   onError?: (message: string) => void;
   toolbar?: (ctx: { selected: string[]; clear: () => void }) => ReactNode;
@@ -70,7 +70,7 @@ export function ServerTable<T extends RowWithId>({
 
   useEffect(() => {
     ref.current?.dt()?.ajax.reload();
-  }, [reloadToken, extra?.status]);
+  }, [reloadToken, extra?.status, extra?.startDate, extra?.endDate]);
 
   function placeToolbar() {
     const search = rootRef.current?.querySelector(".dt-search");
@@ -184,6 +184,8 @@ export function ServerTable<T extends RowWithId>({
               sort: sortCol && sortCol.name !== "select" ? sortCol.name : undefined,
               order: order?.dir,
               status: extraRef.current?.status || undefined,
+              startDate: extraRef.current?.startDate || undefined,
+              endDate: extraRef.current?.endDate || undefined,
               columns: columnFilters,
             };
             fetchRef.current(query)

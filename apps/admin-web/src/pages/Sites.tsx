@@ -12,6 +12,37 @@ function formatDate(value?: string | null) {
   return date.toLocaleDateString();
 }
 const STATUSES = ["", "UNASSIGNED", "ASSIGNED", "IN_PROGRESS", "BLOCKED", "COMPLETED", "APPROVED", "CANCELLED"];
+type DatePeriod = "all" | "week" | "month" | "quarter" | "custom";
+
+function toDateInputValue(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function periodBounds(period: DatePeriod, seedDate: string, customStart: string, customEnd: string) {
+  const today = new Date();
+  if (period === "custom") return { startDate: customStart || undefined, endDate: customEnd || undefined };
+  if (period === "all") return { startDate: undefined, endDate: undefined };
+  const [year, month, day] = (seedDate || toDateInputValue(today)).split("-").map(Number);
+  const anchor = new Date(year, month - 1, day);
+  const start = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate());
+  let end: Date;
+  if (period === "week") {
+    const daysSinceMonday = (start.getDay() + 6) % 7;
+    start.setDate(start.getDate() - daysSinceMonday);
+    end = new Date(start);
+    end.setDate(end.getDate() + 6);
+  } else if (period === "month") {
+    start.setDate(1);
+    end = new Date(start.getFullYear(), start.getMonth() + 1, 0);
+  } else {
+    start.setMonth(Math.floor(start.getMonth() / 3) * 3, 1);
+    end = new Date(start.getFullYear(), start.getMonth() + 3, 0);
+  }
+  return { startDate: toDateInputValue(start), endDate: toDateInputValue(end) };
+}
 
 type SiteForm = {
   projectNo: string;
@@ -63,12 +94,17 @@ function payload(form: SiteForm) {
 
 export default function SitesPage() {
   const [status, setStatus] = useState("");
+  const [datePeriod, setDatePeriod] = useState<DatePeriod>("all");
+  const [seedDate, setSeedDate] = useState(() => toDateInputValue(new Date()));
+  const [customStart, setCustomStart] = useState("");
+  const [customEnd, setCustomEnd] = useState("");
   const [reloadToken, setReloadToken] = useState(0);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<Site | null | "new">(null);
   const [form, setForm] = useState<SiteForm>(emptyForm());
+  const dateBounds = periodBounds(datePeriod, seedDate, customStart, customEnd);
 
   const columns: Array<ServerColumn<Site>> = [
     {
@@ -217,6 +253,33 @@ export default function SitesPage() {
             </option>
           ))}
         </Select>
+        <Select value={datePeriod} onChange={(e) => setDatePeriod(e.target.value as DatePeriod)} aria-label="Site date range">
+          <option value="all">All dates</option>
+          <option value="month">Monthly</option>
+          <option value="week">Weekly</option>
+          <option value="quarter">Quarterly</option>
+          <option value="custom">Custom range</option>
+        </Select>
+        {(datePeriod === "week" || datePeriod === "month" || datePeriod === "quarter") && (
+          <Input
+            type="date"
+            aria-label={
+              datePeriod === "week"
+                ? "Date in selected week"
+                : datePeriod === "month"
+                  ? "Date in selected month"
+                  : "Date in selected quarter"
+            }
+            value={seedDate}
+            onChange={(e) => setSeedDate(e.target.value)}
+          />
+        )}
+        {datePeriod === "custom" && (
+          <>
+            <Input type="date" aria-label="Start date" value={customStart} onChange={(e) => setCustomStart(e.target.value)} />
+            <Input type="date" aria-label="End date" value={customEnd} onChange={(e) => setCustomEnd(e.target.value)} />
+          </>
+        )}
         <Button variant="ghost" type="button" disabled={busy} onClick={() => downloadTemplate()}>
           {busy ? "Preparing…" : "Download template"}
         </Button>
@@ -235,7 +298,7 @@ export default function SitesPage() {
         <div className="card-body">
           <ServerTable
             columns={columns}
-            extra={{ status }}
+            extra={{ status, ...dateBounds }}
             reloadToken={reloadToken}
             fetchPage={(query) => api.listSites(query)}
             onError={setErr}

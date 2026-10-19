@@ -30,6 +30,7 @@ export type TeamMember = {
   role: string;
   earningPaise: number;
   assignmentId: string;
+  templateVersionId?: string;
   sitePoolPaise: number;
   helperSharePaise: number;
   installerEarningPaise?: number;
@@ -120,6 +121,8 @@ export type TableQuery = {
   sort?: string;
   order?: "asc" | "desc";
   status?: string;
+  startDate?: string;
+  endDate?: string;
   columns?: Record<string, string>;
 };
 
@@ -135,4 +138,7 @@ export type WagePreview = {
   helperCount: number;
   helperTotalPaise: number;
   installerEarningPaise: number;
+  installerCount: number;
+  installerSharePaise: number;
+  installerShareRemainderPaise: number;
 };

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -34,13 +35,18 @@ var siteSearchCols = []string{"project_no", "beneficiary_id", "beneficiary_name"
 func (a *API) ListSites(c *gin.Context) {
 	page := readPage(c, siteSorts, "createdAt", true)
 	status := strings.ToUpper(strings.TrimSpace(c.Query("status")))
-	filtered := a.sitesQuery(c, page, status, true)
+	startDate, endDate, err := siteDateBounds(c)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	filtered := a.sitesQuery(c, page, status, startDate, endDate, true)
 	total, err := countRows(filtered)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	totalAll, err := countRows(a.sitesQuery(c, page, status, false))
+	totalAll, err := countRows(a.sitesQuery(c, page, status, startDate, endDate, false))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -59,10 +65,34 @@ func (a *API) ListSites(c *gin.Context) {
 	c.JSON(http.StatusOK, body)
 }
 
-func (a *API) sitesQuery(c *gin.Context, page pageQuery, status string, withSearch bool) *gorm.DB {
+func siteDateBounds(c *gin.Context) (string, string, error) {
+	startDate := strings.TrimSpace(c.Query("startDate"))
+	endDate := strings.TrimSpace(c.Query("endDate"))
+	for _, date := range []string{startDate, endDate} {
+		if date == "" {
+			continue
+		}
+		if _, err := time.Parse("2006-01-02", date); err != nil {
+			return "", "", errf("dates must use YYYY-MM-DD format")
+		}
+	}
+	if startDate != "" && endDate != "" && startDate > endDate {
+		return "", "", errf("startDate must be on or before endDate")
+	}
+	return startDate, endDate, nil
+}
+
+func (a *API) sitesQuery(c *gin.Context, page pageQuery, status, startDate, endDate string, withSearch bool) *gorm.DB {
 	q := a.db(c).Model(&models.Site{})
 	if status != "" {
 		q = q.Where("status = ?", status)
+	}
+	if startDate != "" {
+		q = q.Where("completion_date >= ?", startDate)
+	}
+	if endDate != "" {
+		end, _ := time.Parse("2006-01-02", endDate)
+		q = q.Where("completion_date < ?", end.AddDate(0, 0, 1).Format("2006-01-02"))
 	}
 	if withSearch {
 		q = applySearch(q, siteSearchCols, page.Q)
@@ -113,7 +143,8 @@ func (a *API) GetSite(c *gin.Context) {
 			workers = append(workers, gin.H{
 				"employeeId": w.EmployeeID, "fullName": w.Employee.FullName, "employeeCode": w.Employee.EmployeeCode,
 				"role": w.Role, "earningPaise": w.EarningPaise, "assignmentId": asg.ID, "assignmentVersion": asg.Version,
-				"sitePoolPaise": asg.SitePoolPaise, "helperSharePaise": asg.HelperSharePaise,
+				"templateVersionId": asg.RateTemplateVersionID,
+				"sitePoolPaise":     asg.SitePoolPaise, "helperSharePaise": asg.HelperSharePaise,
 				"installerEarningPaise": asg.InstallerEarningPaise, "assignmentStatus": asg.Status,
 			})
 		}

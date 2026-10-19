@@ -95,6 +95,14 @@ paths:
           name: status
           schema: { type: string }
         - in: query
+          name: startDate
+          schema: { type: string, format: date }
+          description: Inclusive completion-date lower bound
+        - in: query
+          name: endDate
+          schema: { type: string, format: date }
+          description: Inclusive completion-date upper bound
+        - in: query
           name: page
           schema: { type: integer, minimum: 1, default: 1 }
         - in: query
@@ -139,7 +147,7 @@ paths:
     post:
       tags: [Sites]
       operationId: importHistory
-      description: Imports the uploaded history workbook, including the Total_sites worksheet when present.
+      description: Imports uploaded history rows and resolves employee columns/payments only against employees in the workbook's Employees sheet or the existing employee directory. Unknown or ambiguous names cause an error with instructions to add/correct the employee before retrying.
       requestBody:
         required: true
         content:
@@ -251,6 +259,7 @@ paths:
     post:
       tags: [Sites]
       operationId: assignSite
+      description: Assign or update site teams with multiple lead installers and helpers. Installer earnings are split evenly among leads; the same employee may hold both roles. Completed sites return to ASSIGNED and must be completed again; approved sites cannot be reassigned.
       parameters:
         - $ref: "#/components/parameters/Id"
       requestBody:
@@ -578,7 +587,7 @@ paths:
       tags: [Me]
       operationId: mySites
       responses:
-        "200": { description: Assigned sites }
+        "200": { description: Assigned sites. If an employee holds multiple assignment roles on a site, myRoles lists them and estimatedEarningPaise sums their role shares. }
   /me/ledger:
     get:
       tags: [Me]
@@ -685,19 +694,32 @@ components:
         earningPaise: { type: integer, format: int64 }
         assignmentId: { type: string }
         assignmentVersion: { type: integer }
+        templateVersionId: { type: string }
         sitePoolPaise: { type: integer, format: int64 }
         helperSharePaise: { type: integer, format: int64 }
         installerEarningPaise: { type: integer, format: int64 }
         assignmentStatus: { type: string }
     AssignRequest:
       type: object
-      required: [templateVersionId, installerId]
+      required: [templateVersionId]
       properties:
         templateVersionId: { type: string }
+        installerIds:
+          type: array
+          minItems: 1
+          items: { type: string }
+        installerEarningsPaise:
+          type: array
+          description: Optional per-installer wage overrides in the same order as installerIds.
+          items: { type: integer, format: int64, minimum: 0 }
         installerId: { type: string }
         helperIds:
           type: array
           items: { type: string }
+        helperEarningsPaise:
+          type: array
+          description: Optional per-helper wage overrides in the same order as helperIds.
+          items: { type: integer, format: int64, minimum: 0 }
     ReasonRequest:
       type: object
       properties:
@@ -707,6 +729,7 @@ components:
       properties:
         templateVersionId: { type: string }
         capacity: { type: string }
+        installerCount: { type: integer, minimum: 1 }
         helperIds:
           type: array
           items: { type: string }
@@ -718,6 +741,9 @@ components:
         helperCount: { type: integer }
         helperTotalPaise: { type: integer, format: int64 }
         installerEarningPaise: { type: integer, format: int64 }
+        installerCount: { type: integer }
+        installerSharePaise: { type: integer, format: int64 }
+        installerShareRemainderPaise: { type: integer, format: int64 }
         estimated: { type: boolean }
     ImportResult:
       type: object

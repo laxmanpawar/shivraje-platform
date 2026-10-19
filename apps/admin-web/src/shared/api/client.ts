@@ -36,8 +36,18 @@ export interface IShivrajeApi {
     payments: number;
     skipped: number;
   }>;
-  assignSite(id: string, body: { templateVersionId: string; installerId: string; helperIds: string[] }): Promise<void>;
-  wagePreview(body: { templateVersionId: string; capacity: string; helperIds: string[] }): Promise<WagePreview>;
+  assignSite(
+    id: string,
+    body: {
+      templateVersionId: string;
+      installerId: string;
+      installerIds: string[];
+      installerEarningsPaise?: number[];
+      helperIds: string[];
+      helperEarningsPaise?: number[];
+    },
+  ): Promise<void>;
+  wagePreview(body: { templateVersionId: string; capacity: string; installerCount: number; helperIds: string[] }): Promise<WagePreview>;
   siteAction(id: string, action: "approve" | "reject" | "block" | "resume" | "start" | "complete", body?: object): Promise<void>;
   listEmployees(): Promise<Employee[]>;
   listEmployeesPage(query: TableQuery): Promise<TablePage<Employee>>;
@@ -123,10 +133,20 @@ export class ShivrajeApi implements IShivrajeApi {
       skipped: number;
     }>("/history-import", { method: "POST", body: fd });
   }
-  async assignSite(id: string, body: { templateVersionId: string; installerId: string; helperIds: string[] }) {
+  async assignSite(
+    id: string,
+    body: {
+      templateVersionId: string;
+      installerId: string;
+      installerIds: string[];
+      installerEarningsPaise?: number[];
+      helperIds: string[];
+      helperEarningsPaise?: number[];
+    },
+  ) {
     await this.http.request(`/sites/${id}/assign`, { method: "POST", body: JSON.stringify(body) });
   }
-  wagePreview(body: { templateVersionId: string; capacity: string; helperIds: string[] }) {
+  wagePreview(body: { templateVersionId: string; capacity: string; installerCount: number; helperIds: string[] }) {
     return this.http.request<WagePreview>("/assignments/wage-preview", { method: "POST", body: JSON.stringify(body) });
   }
   async siteAction(id: string, action: "approve" | "reject" | "block" | "resume" | "start" | "complete", body?: object) {
@@ -206,6 +226,8 @@ function tablePath(path: string, query: TableQuery) {
   if (query.sort) qs.set("sort", query.sort);
   if (query.order) qs.set("order", query.order);
   if (query.status) qs.set("status", query.status);
+  if (query.startDate) qs.set("startDate", query.startDate);
+  if (query.endDate) qs.set("endDate", query.endDate);
   for (const [key, value] of Object.entries(query.columns ?? {})) {
     if (value) qs.set(`col.${key}`, value);
   }

@@ -30,6 +30,19 @@ func Connect(cfg config.Config) (*Store, error) {
 	if err := db.AutoMigrate(models.All()...); err != nil {
 		return nil, fmt.Errorf("automigrate: %w", err)
 	}
+	for _, index := range []struct {
+		model any
+		name  string
+	}{
+		{&models.AssignmentWorker{}, "idx_assign_emp"},
+		{&models.EarningLine{}, "idx_batch_emp"},
+	} {
+		if db.Migrator().HasIndex(index.model, index.name) {
+			if err := db.Migrator().DropIndex(index.model, index.name); err != nil {
+				return nil, fmt.Errorf("drop legacy index %s: %w", index.name, err)
+			}
+		}
+	}
 	if err := RetireLegacyColumns(db); err != nil {
 		return nil, fmt.Errorf("schema: %w", err)
 	}

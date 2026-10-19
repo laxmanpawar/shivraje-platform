@@ -50,63 +50,15 @@ var historySheets = []string{
 	"Total_sites",
 }
 
-var historyPeople = []struct{ key, code, name string }{
-	{"aniket", "ANIKET", "Aniket Chavan"},
-	{"babu", "BABU", "Babu Solankar"},
-	{"swapnil", "SWAPNIL", "Swapnil Shelar"},
-	{"onkar", "ONKAR", "Onkar Shelvane"},
-	{"rushi", "RUSHI", "Rushi Chorage"},
-	{"nilesh", "NILESH", "Nilesh Solankar"},
-	{"mauli", "MAULI", "Mauli Chavan"},
-	{"pinu", "PINU", "Pinu Solankar"},
-	{"prasad", "PRASAD", "Prasad Dombale"},
-	{"ram", "RAM", "Ram P"},
-	{"gaju", "GAJU", "Gaju Shelvane"},
-	{"bandu", "BANDU", "Bandu Kakde"},
-	{"ashru", "ASHRU", "Ashru Kakde"},
-	{"rohan", "ROHAN", "Rohan Bhore"},
-	{"mithu", "MITHU", "Mithu Shelvane"},
-	{"diga", "DIGA", "Diga Shelvane"},
-	{"ganesh", "GANESH", "Ganesh Chavan"},
-	{"datta", "DATTA", "Datta Lohar"},
-	{"pravin", "PRAVIN", "Pravin Chavan"},
-	{"pappu", "PAPPU", "Pappu S"},
-	{"vishal-m", "VISHALM", "Vishal M Shelvane"},
-	{"vishal-v", "VISHALV", "Vishal V Shelvane"},
-	{"suraj", "SURAJ", "Suraj Solankar"},
-	{"haus", "HAUS", "Haus Patil"},
-}
-
-var historyHeaderKey = map[string]string{
-	"aniket": "aniket", "babu": "babu", "swapnil": "swapnil", "onkar": "onkar",
-	"rushi c": "rushi", "rushi": "rushi", "nilesh": "nilesh", "mauli c": "mauli", "mauli": "mauli",
-	"pinu": "pinu", "prasad": "prasad", "ram p": "ram", "gaju": "gaju", "gaju shelvane": "gaju",
-	"bandu k": "bandu", "ashru k": "ashru", "rohan b": "rohan", "mithu s": "mithu", "mithu": "mithu",
-	"diga s": "diga", "ganesh c": "ganesh", "datta lohar": "datta", "pravin c": "pravin",
-	"pappu s": "pappu", "vishal ms": "vishal-m", "vishal vs": "vishal-v", "suraj s": "suraj",
-	"aniket chavan": "aniket", "babu solankar": "babu", "swapnil shelar": "swapnil",
-	"onkar shelvane": "onkar", "rushi chavan": "rushi", "nilesh solankar": "nilesh",
-	"pinu solankar": "pinu", "prasad dombale": "prasad", "ram pawar": "ram",
-	"pravin chavan": "pravin", "pappu shelvane": "pappu", "ashru kakde": "ashru",
-	"bandu kakde": "bandu", "rohan bhore": "rohan", "suraj solankar": "suraj",
-	"vishal manik shelvane": "vishal-m", "vishal vaman shelvane": "vishal-v",
-	"mauli chavan": "mauli", "mithu shelvane": "mithu", "diga shelvane": "diga",
-	"ganesh chavan": "ganesh",
-	"delta":         "",
-}
-
-var historyPayKey = map[string]string{
-	"aniket chavan": "aniket", "ashru kakde": "ashru", "babu solankar": "babu",
-	"bandu kakde": "bandu", "gaju shelvane": "gaju", "mauli chavan": "mauli",
-	"mithu shelvane": "mithu", "nilesh solankar": "nilesh", "onkar shelvane": "onkar",
-	"pinu solankar": "pinu", "prasad dombale": "prasad", "pravin chavan": "pravin",
-	"rushi chorage": "rushi", "suraj solankar": "suraj", "swapnil shelar": "swapnil",
-	"vishal m shelvane": "vishal-m", "vishal v shelvane": "vishal-v", "rohan bhore": "rohan",
-	"datta lohar": "datta", "haus patil": "haus", "diga shelvane": "diga", "ganesh chavan": "ganesh",
-}
-
 var addrPattern = regexp.MustCompile(`(?i)vill(?:age)?\s*[-:]?\s*(.*?)\s*taluka\s*[-:]?\s*(.*?)\s*dist(?:rict)?\s*[-:]?\s*(.*)`)
-var codePattern = regexp.MustCompile(`[^A-Z0-9]`)
+var historyMetadataHeaders = map[string]struct{}{
+	"project": {}, "project no": {}, "project number": {}, "projectno": {},
+	"beneficiary name": {}, "beneficiary id": {}, "beneficiary no": {},
+	"customer name": {}, "contact": {}, "contact no": {}, "contact number": {},
+	"city": {}, "tehsil": {}, "address": {}, "date": {}, "completion date": {},
+	"pump load": {}, "pump capacity": {}, "pump": {}, "price": {}, "rate": {},
+	"total": {}, "grand total": {}, "total wages": {},
+}
 
 type histShare struct {
 	employeeID uuid.UUID
@@ -193,11 +145,6 @@ func ImportHistory(db *gorm.DB, path string) (HistoryResult, error) {
 	if err != nil {
 		return res, err
 	}
-	catalog := map[string]struct{ code, name string }{}
-	for _, p := range historyPeople {
-		catalog[p.key] = struct{ code, name string }{p.code, p.name}
-	}
-
 	err = db.Transaction(func(tx *gorm.DB) error {
 		for _, row := range directory {
 			if err := upsertDirectoryEmployee(tx, hash, row, &res); err != nil {
@@ -205,75 +152,13 @@ func ImportHistory(db *gorm.DB, path string) (HistoryResult, error) {
 			}
 		}
 
-		byKey := map[string]models.Employee{}
-		nextMobile := 8100000001
-		var ensure func(key, code, name string) (models.Employee, error)
-		ensure = func(key, code, name string) (models.Employee, error) {
-			if emp, ok := byKey[key]; ok {
-				return emp, nil
-			}
-			var named models.Employee
-			if err := tx.Where("LOWER(full_name) = ?", normName(name)).Limit(1).Find(&named).Error; err != nil {
-				return named, err
-			}
-			if named.ID != uuid.Nil {
-				byKey[key] = named
-				return named, nil
-			}
-			var emp models.Employee
-			if err := tx.Where("employee_code = ?", code).Limit(1).Find(&emp).Error; err != nil {
-				return emp, err
-			}
-			if emp.ID != uuid.Nil {
-				if normName(emp.FullName) == normName(name) {
-					byKey[key] = emp
-					return emp, nil
-				}
-				code = code + "2"
-				emp = models.Employee{}
-				if err := tx.Where("employee_code = ?", code).Limit(1).Find(&emp).Error; err != nil {
-					return emp, err
-				}
-				if emp.ID != uuid.Nil && normName(emp.FullName) == normName(name) {
-					byKey[key] = emp
-					return emp, nil
-				}
-			}
-			for {
-				var n int64
-				if err := tx.Model(&models.User{}).Where("mobile = ?", strconv.Itoa(nextMobile)).Count(&n).Error; err != nil {
-					return emp, err
-				}
-				if n == 0 {
-					break
-				}
-				nextMobile++
-			}
-			mobile := strconv.Itoa(nextMobile)
-			nextMobile++
-			emp = models.Employee{}
-			user := models.User{
-				EmployeeCode: code, Mobile: mobile, PasswordHash: hash,
-				FullName: name, Role: "installer", IsActive: true,
-			}
-			if err := tx.Create(&user).Error; err != nil {
-				return emp, err
-			}
-			emp = models.Employee{
-				UserID: &user.ID, EmployeeCode: code, FullName: name,
-				Mobile: mobile, WorkerRole: "installer", IsActive: true,
-			}
-			if err := tx.Create(&emp).Error; err != nil {
-				return emp, err
-			}
-			byKey[key] = emp
-			res.EmployeesCreated++
-			return emp, nil
+		var employees []models.Employee
+		if err := tx.Find(&employees).Error; err != nil {
+			return err
 		}
-		for _, p := range historyPeople {
-			if _, err := ensure(p.key, p.code, p.name); err != nil {
-				return err
-			}
+		employeesByName := make(map[string][]models.Employee, len(employees))
+		for _, employee := range employees {
+			employeesByName[normName(employee.FullName)] = append(employeesByName[normName(employee.FullName)], employee)
 		}
 
 		var existing []models.Site
@@ -312,6 +197,21 @@ func ImportHistory(db *gorm.DB, path string) (HistoryResult, error) {
 			if !okName {
 				continue
 			}
+			employeeColumns := make(map[int]models.Employee)
+			for i, header := range rows[0] {
+				name := normName(header)
+				if name == "" {
+					continue
+				}
+				if _, metadata := historyMetadataHeaders[name]; metadata {
+					continue
+				}
+				employee, err := findHistoryEmployee(employeesByName, header, fmt.Sprintf("%s employee column", sheet))
+				if err != nil {
+					return err
+				}
+				employeeColumns[i] = employee
+			}
 			for r := 1; r < len(rows); r++ {
 				row := rows[r]
 				name := cell(row, nameCol)
@@ -326,20 +226,15 @@ func ImportHistory(db *gorm.DB, path string) (HistoryResult, error) {
 
 				var shares []histShare
 				for i, header := range rows[0] {
-					key, known := historyHeaderKey[normName(header)]
-					if !known || key == "" {
+					if _, metadata := historyMetadataHeaders[normName(header)]; metadata {
 						continue
 					}
 					paise, ok := rupees(cell(row, i))
 					if !ok || paise <= 0 {
 						continue
 					}
-					person := catalog[key]
-					emp, err := ensure(key, person.code, person.name)
-					if err != nil {
-						return err
-					}
-					shares = addShare(shares, emp.ID, paise)
+					employee := employeeColumns[i]
+					shares = addShare(shares, employee.ID, paise)
 				}
 
 				site, created, matched, err := placeHistorySite(tx, byBeneficiary, byName, used, details, len(shares) > 0)
@@ -386,14 +281,7 @@ func ImportHistory(db *gorm.DB, path string) (HistoryResult, error) {
 				if !ok || paise <= 0 {
 					continue
 				}
-				key := historyPayKey[normName(name)]
-				code, full := codeFromName(name), strings.TrimSpace(name)
-				if key != "" {
-					code, full = catalog[key].code, catalog[key].name
-				} else {
-					key = normName(name)
-				}
-				emp, err := ensure(key, code, full)
+				emp, err := findHistoryEmployee(employeesByName, name, fmt.Sprintf("Payments row %d", i+1))
 				if err != nil {
 					return err
 				}
@@ -621,7 +509,7 @@ func sheetRoles(role string) (userRole, workerRole string) {
 	switch strings.ToLower(strings.TrimSpace(role)) {
 	case "admin":
 		return "owner", "office"
-	case "installer":
+	case "installer", "technician":
 		return "installer", "installer"
 	default:
 		return "helper", "helper"
@@ -668,9 +556,19 @@ func claimMobile(tx *gorm.DB, want string, userID uuid.UUID, fallback string) (s
 
 func upsertDirectoryEmployee(tx *gorm.DB, hash string, row directoryEmployee, res *HistoryResult) error {
 	userRole, workerRole := sheetRoles(row.role)
-	var emp models.Employee
-	if err := tx.Where("LOWER(full_name) = ?", normName(row.name)).Limit(1).Find(&emp).Error; err != nil {
+	var existing []models.Employee
+	if err := tx.Find(&existing).Error; err != nil {
 		return err
+	}
+	var emp models.Employee
+	for _, candidate := range existing {
+		if normName(candidate.FullName) != normName(row.name) {
+			continue
+		}
+		if emp.ID != uuid.Nil {
+			return fmt.Errorf("employee name %q matches multiple employees; make employee names unique before importing", row.name)
+		}
+		emp = candidate
 	}
 	if emp.ID == uuid.Nil {
 		if err := tx.Where("employee_code = ?", row.code).Limit(1).Find(&emp).Error; err != nil {
@@ -1007,19 +905,21 @@ func normName(s string) string {
 	return strings.ToLower(strings.Join(strings.Fields(s), " "))
 }
 
-func codeFromName(name string) string {
-	parts := strings.Fields(name)
-	if len(parts) == 0 {
-		return "HISTEMP"
+func findHistoryEmployee(byName map[string][]models.Employee, name, location string) (models.Employee, error) {
+	matches := byName[normName(name)]
+	if len(matches) == 0 {
+		return models.Employee{}, fmt.Errorf(
+			"%s: employee %q is not in the Employees sheet or employee directory; add the employee to the workbook Employees sheet or create the employee manually, then retry",
+			location, strings.TrimSpace(name),
+		)
 	}
-	code := codePattern.ReplaceAllString(strings.ToUpper(parts[0]), "")
-	if code == "" {
-		return "HISTEMP"
+	if len(matches) > 1 {
+		return models.Employee{}, fmt.Errorf(
+			"%s: employee name %q matches multiple employees; make employee names unique",
+			location, strings.TrimSpace(name),
+		)
 	}
-	if len(code) > 16 {
-		code = code[:16]
-	}
-	return code
+	return matches[0], nil
 }
 
 func cell(row []string, i int) string {

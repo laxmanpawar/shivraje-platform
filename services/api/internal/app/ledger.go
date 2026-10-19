@@ -89,7 +89,7 @@ func (a *API) paymentsQuery(c *gin.Context, page pageQuery, withSearch bool) *go
 
 func (a *API) CreatePayment(c *gin.Context) {
 	u := auth.MustUser(c)
-	if u.Role != "owner" && u.Role != "accountant" {
+	if !auth.IsAdmin(u.Role) && u.Role != "accountant" {
 		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 		return
 	}
@@ -165,7 +165,7 @@ func (a *API) CreatePayment(c *gin.Context) {
 
 func (a *API) UpdatePayment(c *gin.Context) {
 	u := auth.MustUser(c)
-	if u.Role != "owner" && u.Role != "accountant" {
+	if !auth.IsAdmin(u.Role) && u.Role != "accountant" {
 		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 		return
 	}
@@ -255,7 +255,7 @@ func (a *API) UpdatePayment(c *gin.Context) {
 
 func (a *API) DeletePayment(c *gin.Context) {
 	u := auth.MustUser(c)
-	if u.Role != "owner" && u.Role != "accountant" {
+	if !auth.IsAdmin(u.Role) && u.Role != "accountant" {
 		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 		return
 	}
@@ -318,7 +318,7 @@ func (a *API) EmployeeLedger(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "cannot view another employee ledger"})
 			return
 		}
-	} else if u.Role != "owner" && u.Role != "accountant" {
+	} else if !auth.IsAdmin(u.Role) && u.Role != "accountant" {
 		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 		return
 	}

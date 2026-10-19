@@ -338,6 +338,18 @@ button, input, select, textarea { font: inherit; }
 .modal-head h3 { margin: 0; }
 .modal-actions { justify-content: flex-end; margin: 8px 0 12px; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.assignment-role-list { margin: 18px 0; }
+.assignment-role-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.assignment-role-heading h4 { margin: 0; }
+.assignment-role-heading p { margin: 4px 0 0; }
+.assignment-worker-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.assignment-worker-row select { flex: 1; min-width: 0; }
+.assignment-worker-row > .field { flex: 0 0 150px; margin: 0; }
+.assignment-preview { padding: 12px; border-radius: 8px; background: #f4f7fc; }
+.assignment-modal-actions { gap: 12px; }
+.assignment-modal-actions > button { min-width: 96px; }
+.site-assign-action { margin-bottom: 18px; }
+.site-approve-action { margin-top: 6px; }
 .dt-card .dt-layout-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
 .dt-card .dt-search input,
 .dt-card .dt-length select {
@@ -381,4 +393,5 @@ button, input, select, textarea { font: inherit; }
 }
 @media (max-width: 700px) {
   .form-grid, .kpis { grid-template-columns: 1fr; }
+  .assignment-worker-row > .field { flex-basis: 110px; }
 }

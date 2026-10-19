@@ -5,6 +5,8 @@
 *.dll
 *.so
 *.dylib
+*.xlsx
+*.csv
 bin/
 dist/
 node_modules/

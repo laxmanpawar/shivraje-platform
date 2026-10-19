@@ -1,9 +1,11 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/shivraje/platform/api/internal/models"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -40,36 +42,34 @@ func TestHistorySiteDetailsFromRowMapsExpandedColumns(t *testing.T) {
 	}
 }
 
-func TestHistoryWorkerHeadersIncludeExpandedNames(t *testing.T) {
-	headers := map[string]string{
-		"Aniket Chavan":         "aniket",
-		"Babu Solankar":         "babu",
-		"Swapnil Shelar":        "swapnil",
-		"Onkar Shelvane":        "onkar",
-		"Rushi Chavan":          "rushi",
-		"Nilesh Solankar":       "nilesh",
-		"Pinu Solankar":         "pinu",
-		"Prasad Dombale":        "prasad",
-		"Ram Pawar":             "ram",
-		"Pravin Chavan":         "pravin",
-		"Mithu Shelvane":        "mithu",
-		"Pappu Shelvane":        "pappu",
-		"Vishal Manik Shelvane": "vishal-m",
-		"Ashru Kakde":           "ashru",
-		"Mauli Chavan":          "mauli",
-		"Bandu Kakde":           "bandu",
-		"Suraj Solankar":        "suraj",
-		"Rohan Bhore":           "rohan",
-		"Vishal Vaman Shelvane": "vishal-v",
-		"Gaju Shelvane":         "gaju",
-		"Diga Shelvane":         "diga",
-		"Ganesh Chavan":         "ganesh",
-		"Datta Lohar":           "datta",
+func TestFindHistoryEmployeeUsesDirectoryName(t *testing.T) {
+	employees := map[string][]models.Employee{
+		"alex worker":    {{FullName: "Alex Worker"}},
+		"duplicate name": {{FullName: "Duplicate Name"}, {FullName: "Duplicate Name"}},
 	}
-	for header, want := range headers {
-		if got := historyHeaderKey[normName(header)]; got != want {
-			t.Errorf("historyHeaderKey[%q] = %q, want %q", header, got, want)
-		}
+	if got, err := findHistoryEmployee(employees, "  ALEX   Worker ", "Total_sites employee column"); err != nil || got.FullName != "Alex Worker" {
+		t.Fatalf("findHistoryEmployee match = %q, %v", got.FullName, err)
+	}
+	if _, err := findHistoryEmployee(employees, "Unknown Worker", "Payments row 4"); err == nil || !strings.Contains(err.Error(), "create the employee manually") {
+		t.Fatalf("missing employee error = %v, expected instructions to add the employee", err)
+	}
+	if _, err := findHistoryEmployee(employees, "Duplicate Name", "Payments row 5"); err == nil || !strings.Contains(err.Error(), "make employee names unique") {
+		t.Fatalf("duplicate employee error = %v, expected unique-name instruction", err)
+	}
+}
+
+func TestBuildEmployeeRowsUsesEmployeesSheetValues(t *testing.T) {
+	rows := [][]string{
+		{"Employee Code", "Full Name", "Mobile", "Role"},
+		{"EMP-01", "Custom Employee", "9000000001", "technician"},
+		{"", "Missing Code", "9000000002", "helper"},
+	}
+	got, err := buildEmployeeRows(rows)
+	if err != nil {
+		t.Fatalf("buildEmployeeRows error: %v", err)
+	}
+	if len(got) != 1 || got[0].code != "EMP-01" || got[0].name != "Custom Employee" {
+		t.Fatalf("employee rows = %#v, want only workbook-provided employee", got)
 	}
 }
 

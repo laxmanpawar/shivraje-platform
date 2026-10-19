@@ -187,12 +187,21 @@ func RequireRoles(roles ...string) gin.HandlerFunc {
 		allowed[r] = struct{}{}
 	}
 	return func(c *gin.Context) {
-		if _, ok := allowed[MustUser(c).Role]; !ok {
+		role := MustUser(c).Role
+		if IsAdmin(role) {
+			c.Next()
+			return
+		}
+		if _, ok := allowed[role]; !ok {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 			return
 		}
 		c.Next()
 	}
+}
+
+func IsAdmin(role string) bool {
+	return role == "admin" || role == "owner"
 }
 
 func (s *Service) signAccess(u User) (string, error) {

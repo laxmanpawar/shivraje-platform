@@ -17,6 +17,7 @@ func (a *API) WagePreview(c *gin.Context) {
 	var body struct {
 		TemplateVersionID string   `json:"templateVersionId"`
 		Capacity          string   `json:"capacity"`
+		InstallerCount    int      `json:"installerCount"`
 		HelperIDs         []string `json:"helperIds"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -43,9 +44,16 @@ func (a *API) WagePreview(c *gin.Context) {
 		})
 		return
 	}
+	installerCount := body.InstallerCount
+	if installerCount < 1 {
+		installerCount = 1
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"sitePoolPaise": pool, "helperSharePaise": share, "helperCount": n,
-		"helperTotalPaise": helperTotal, "installerEarningPaise": installer, "estimated": true,
+		"helperTotalPaise": helperTotal, "installerEarningPaise": installer,
+		"installerCount": installerCount, "installerSharePaise": installer / int64(installerCount),
+		"installerShareRemainderPaise": installer % int64(installerCount),
+		"estimated":                    true,
 	})
 }
 
@@ -59,15 +67,22 @@ func (a *API) AssignSite(c *gin.Context) {
 	var body struct {
 		TemplateVersionID string   `json:"templateVersionId"`
 		InstallerID       string   `json:"installerId"`
+		InstallerIDs      []string `json:"installerIds"`
+		InstallerEarnings []int64  `json:"installerEarningsPaise"`
 		HelperIDs         []string `json:"helperIds"`
+		HelperEarnings    []int64  `json:"helperEarningsPaise"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid body"})
 		return
 	}
-	installerID, err := uuid.Parse(body.InstallerID)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "installerId required"})
+	installerInputs := body.InstallerIDs
+	if len(installerInputs) == 0 && strings.TrimSpace(body.InstallerID) != "" {
+		installerInputs = []string{body.InstallerID}
+	}
+	installers, err := parseUUIDList(installerInputs)
+	if err != nil || len(installers) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "at least one valid installerId is required"})
 		return
 	}
 	vid, err := uuid.Parse(body.TemplateVersionID)
@@ -75,12 +90,10 @@ func (a *API) AssignSite(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "templateVersionId required"})
 		return
 	}
-	helpers := uniqueUUIDs(body.HelperIDs)
-	for _, h := range helpers {
-		if h == installerID {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "installer cannot also be a helper"})
-			return
-		}
+	helpers, err := parseUUIDList(body.HelperIDs)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid helperIds"})
+		return
 	}
 
 	var out gin.H
@@ -90,8 +103,14 @@ func (a *API) AssignSite(c *gin.Context) {
 			return errf("site not found")
 		}
 		switch site.Status {
-		case "APPROVED", "COMPLETED", "IN_PROGRESS", "BLOCKED":
-			return errf("cannot reassign a site that is already in progress, blocked, completed, or approved")
+		case "APPROVED", "IN_PROGRESS", "BLOCKED":
+			return errf("cannot reassign a site that is already in progress, blocked, or approved")
+		}
+		for _, workerID := range append(append([]uuid.UUID{}, installers...), helpers...) {
+			var employee models.Employee
+			if err := tx.Where("id = ? AND is_active = ?", workerID, true).First(&employee).Error; err != nil {
+				return errf("select active employees only")
+			}
 		}
 		cap := site.PumpCapacity
 		if cap == "" {
@@ -101,30 +120,69 @@ func (a *API) AssignSite(c *gin.Context) {
 		if err := tx.Where("version_id = ? AND capacity = ?", vid, cap).First(&rule).Error; err != nil {
 			return errf("no rate rule for capacity " + cap)
 		}
-		helperTotal := rule.HelperSharePaise * int64(len(helpers))
-		installerEarn := rule.SitePoolPaise - helperTotal
-		if installerEarn < 0 {
+		helperShares := make([]int64, len(helpers))
+		for i := range helperShares {
+			helperShares[i] = rule.HelperSharePaise
+		}
+		if body.HelperEarnings != nil {
+			if len(body.HelperEarnings) != len(helpers) {
+				return errf("helper earnings must match helper count")
+			}
+			helperShares = append([]int64(nil), body.HelperEarnings...)
+		}
+		var helperTotal int64
+		for _, earning := range helperShares {
+			if earning < 0 {
+				return errf("helper earnings cannot be negative")
+			}
+			helperTotal += earning
+		}
+		if helperTotal > rule.SitePoolPaise {
 			return errf("helper total exceeds site pool")
 		}
-		_ = tx.Model(&models.Assignment{}).Where("site_id = ? AND status = ?", siteID, "ACTIVE").Update("status", "CANCELLED").Error
+		installerEarn := rule.SitePoolPaise - helperTotal
+		installerShares := splitEarning(installerEarn, len(installers))
+		if body.InstallerEarnings != nil {
+			if len(body.InstallerEarnings) != len(installers) {
+				return errf("installer earnings must match installer count")
+			}
+			installerShares = append([]int64(nil), body.InstallerEarnings...)
+		}
+		var actualInstallerEarn int64
+		for _, earning := range installerShares {
+			if earning < 0 {
+				return errf("installer earnings cannot be negative")
+			}
+			actualInstallerEarn += earning
+		}
+		if actualInstallerEarn > installerEarn {
+			return errf("installer earnings exceed the available installer share")
+		}
+		if err := tx.Model(&models.Assignment{}).Where("site_id = ? AND status = ?", siteID, "ACTIVE").Update("status", "CANCELLED").Error; err != nil {
+			return err
+		}
 		var maxVer int
-		_ = tx.Model(&models.Assignment{}).Where("site_id = ?", siteID).Select("COALESCE(MAX(version),0)").Scan(&maxVer)
+		if err := tx.Model(&models.Assignment{}).Where("site_id = ?", siteID).Select("COALESCE(MAX(version),0)").Scan(&maxVer).Error; err != nil {
+			return err
+		}
 		asg := models.Assignment{
 			SiteID: siteID, Version: maxVer + 1, Status: "ACTIVE", RateTemplateVersionID: vid,
 			Capacity: cap, SitePoolPaise: rule.SitePoolPaise, HelperSharePaise: rule.HelperSharePaise,
-			InstallerEarningPaise: installerEarn, HelperCount: len(helpers),
+			InstallerEarningPaise: actualInstallerEarn, HelperCount: len(helpers),
 		}
 		if err := tx.Create(&asg).Error; err != nil {
 			return err
 		}
-		if err := tx.Create(&models.AssignmentWorker{
-			AssignmentID: asg.ID, EmployeeID: installerID, Role: "INSTALLER", EarningPaise: installerEarn,
-		}).Error; err != nil {
-			return errf("invalid installer")
-		}
-		for _, h := range helpers {
+		for i, installerID := range installers {
 			if err := tx.Create(&models.AssignmentWorker{
-				AssignmentID: asg.ID, EmployeeID: h, Role: "HELPER", EarningPaise: rule.HelperSharePaise,
+				AssignmentID: asg.ID, EmployeeID: installerID, Role: "INSTALLER", EarningPaise: installerShares[i],
+			}).Error; err != nil {
+				return errf("invalid installer")
+			}
+		}
+		for i, h := range helpers {
+			if err := tx.Create(&models.AssignmentWorker{
+				AssignmentID: asg.ID, EmployeeID: h, Role: "HELPER", EarningPaise: helperShares[i],
 			}).Error; err != nil {
 				return errf("invalid or duplicate helper")
 			}
@@ -134,7 +192,9 @@ func (a *API) AssignSite(c *gin.Context) {
 		}
 		out = gin.H{
 			"assignmentId": asg.ID, "version": asg.Version, "sitePoolPaise": rule.SitePoolPaise,
-			"installerEarningPaise": installerEarn, "helperSharePaise": rule.HelperSharePaise, "helperCount": len(helpers),
+			"installerEarningPaise": actualInstallerEarn, "installerCount": len(installers),
+			"installerSharePaise": installerShares[0],
+			"helperSharePaise":    rule.HelperSharePaise, "helperCount": len(helpers),
 		}
 		_ = u
 		return nil
@@ -160,7 +220,7 @@ func (a *API) CompleteSite(c *gin.Context) {
 }
 
 func (a *API) RejectSite(c *gin.Context) {
-	if auth.MustUser(c).Role != "owner" {
+	if !auth.IsAdmin(auth.MustUser(c).Role) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "only owner can reject"})
 		return
 	}
@@ -178,7 +238,7 @@ func (a *API) RejectSite(c *gin.Context) {
 
 func (a *API) ApproveSite(c *gin.Context) {
 	u := auth.MustUser(c)
-	if u.Role != "owner" {
+	if !auth.IsAdmin(u.Role) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "only owner can approve"})
 		return
 	}
@@ -312,7 +372,7 @@ func (a *API) fieldTransition(c *gin.Context, from, to, event string, reasonRequ
 			if installerOnly && w.Role != "INSTALLER" {
 				return errf("only the lead installer can start or complete")
 			}
-		} else if u.Role != "owner" && u.Role != "coordinator" {
+		} else if !auth.IsAdmin(u.Role) && u.Role != "coordinator" {
 			return errf("forbidden")
 		}
 		if event == "COMPLETE" {
@@ -366,7 +426,16 @@ func (a *API) MySites(c *gin.Context) {
 		return
 	}
 	list := []gin.H{}
+	byAssignment := make(map[uuid.UUID]gin.H)
 	for _, w := range workers {
+		if item, ok := byAssignment[w.AssignmentID]; ok {
+			roles := item["myRoles"].([]string)
+			roles = append(roles, w.Role)
+			item["myRoles"] = roles
+			item["myRole"] = strings.Join(roles, ", ")
+			item["estimatedEarningPaise"] = item["estimatedEarningPaise"].(int64) + w.EarningPaise
+			continue
+		}
 		var asg models.Assignment
 		if err := a.db(c).First(&asg, "id = ?", w.AssignmentID).Error; err != nil {
 			continue
@@ -377,12 +446,14 @@ func (a *API) MySites(c *gin.Context) {
 		}
 		item := siteJSON(site)
 		item["myRole"] = w.Role
+		item["myRoles"] = []string{w.Role}
 		item["estimatedEarningPaise"] = w.EarningPaise
 		item["sitePoolPaise"] = asg.SitePoolPaise
 		item["helperSharePaise"] = asg.HelperSharePaise
 		item["installerEarningPaise"] = asg.InstallerEarningPaise
 		item["assignmentId"] = asg.ID
 		item["estimated"] = true
+		byAssignment[w.AssignmentID] = item
 		list = append(list, item)
 	}
 	c.JSON(http.StatusOK, gin.H{"sites": list})
@@ -413,4 +484,36 @@ func uniqueUUIDs(in []string) []uuid.UUID {
 		out = append(out, id)
 	}
 	return out
+}
+
+func parseUUIDList(in []string) ([]uuid.UUID, error) {
+	seen := make(map[uuid.UUID]struct{}, len(in))
+	out := make([]uuid.UUID, 0, len(in))
+	for _, raw := range in {
+		id, err := uuid.Parse(strings.TrimSpace(raw))
+		if err != nil {
+			return nil, err
+		}
+		if _, exists := seen[id]; exists {
+			return nil, errf("duplicate employee in the same role")
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+func splitEarning(total int64, count int) []int64 {
+	if count < 1 {
+		return nil
+	}
+	shares := make([]int64, count)
+	base, remainder := total/int64(count), total%int64(count)
+	for i := range shares {
+		shares[i] = base
+		if int64(i) < remainder {
+			shares[i]++
+		}
+	}
+	return shares
 }

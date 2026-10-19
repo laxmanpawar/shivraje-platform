@@ -99,9 +99,9 @@ type Assignment struct {
 
 type AssignmentWorker struct {
 	Base
-	AssignmentID uuid.UUID `gorm:"type:uuid;uniqueIndex:idx_assign_emp;not null"`
-	EmployeeID   uuid.UUID `gorm:"type:uuid;uniqueIndex:idx_assign_emp;not null"`
-	Role         string    `gorm:"not null"`
+	AssignmentID uuid.UUID `gorm:"type:uuid;uniqueIndex:idx_assign_emp_role,priority:1;not null"`
+	EmployeeID   uuid.UUID `gorm:"type:uuid;uniqueIndex:idx_assign_emp_role,priority:2;not null"`
+	Role         string    `gorm:"uniqueIndex:idx_assign_emp_role,priority:3;not null"`
 	EarningPaise int64     `gorm:"not null"`
 	Employee     Employee  `gorm:"constraint:OnUpdate:CASCADE,OnDelete:RESTRICT"`
 }
@@ -132,9 +132,9 @@ type EarningBatch struct {
 
 type EarningLine struct {
 	Base
-	BatchID     uuid.UUID `gorm:"type:uuid;uniqueIndex:idx_batch_emp;not null"`
-	EmployeeID  uuid.UUID `gorm:"type:uuid;uniqueIndex:idx_batch_emp;not null"`
-	Role        string    `gorm:"not null"`
+	BatchID     uuid.UUID `gorm:"type:uuid;uniqueIndex:idx_batch_emp_role,priority:1;not null"`
+	EmployeeID  uuid.UUID `gorm:"type:uuid;uniqueIndex:idx_batch_emp_role,priority:2;not null"`
+	Role        string    `gorm:"uniqueIndex:idx_batch_emp_role,priority:3;not null"`
 	AmountPaise int64     `gorm:"not null"`
 }
 
