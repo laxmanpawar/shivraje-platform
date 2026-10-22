@@ -85,6 +85,7 @@ export type Dashboard = {
     fullName: string;
     assigned: number;
     completed: number;
+    earnedPaise: number;
     paidPaise: number;
     balancePaise: number;
   }>;

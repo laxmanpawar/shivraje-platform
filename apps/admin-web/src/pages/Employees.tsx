@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
+import { inr } from "../shared/lib/money";
 import { api } from "../shared/api";
-import type { Employee } from "../shared/api/types";
-import { Alert, Badge, Button, Field, IconButton, Input, Modal, PageHeader, Select, ServerTable, type ServerColumn } from "../shared/ui";
+import type { Employee, Ledger } from "../shared/api/types";
+import { Alert, Badge, Button, Field, IconButton, Input, Modal, PageHeader, Select, ServerTable, Table, type ServerColumn } from "../shared/ui";
 
 type EmployeeForm = { employeeCode: string; fullName: string; mobile: string; workerRole: string };
 
@@ -13,20 +14,25 @@ export default function EmployeesPage() {
   const [reloadToken, setReloadToken] = useState(0);
   const [editing, setEditing] = useState<Employee | null | "new">(null);
   const [form, setForm] = useState<EmployeeForm>(emptyForm());
+  const [ledgerEmployee, setLedgerEmployee] = useState<Employee | null>(null);
+  const [ledger, setLedger] = useState<Ledger | null>(null);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
 
   const columns: Array<ServerColumn<Employee>> = [
-    { data: "employeeCode", name: "employeeCode", title: "Code" },
-    { data: "fullName", name: "fullName", title: "Name" },
-    { data: "mobile", name: "mobile", title: "Mobile" },
-    { data: "workerRole", name: "workerRole", title: "Role", slot: (row) => <Badge status={row.workerRole} /> },
     {
-      data: "id",
-      name: "ledger",
-      title: "Ledger",
-      orderable: false,
-      searchable: false,
-      slot: (row) => <a href={`/payments?employeeId=${row.id}`}>Open</a>,
+      data: "employeeCode",
+      name: "employeeCode",
+      title: "Code",
+      className: "dt-left-col",
+      slot: (row) => (
+        <button type="button" className="employee-code-link" onClick={() => openLedger(row)}>
+          {row.employeeCode}
+        </button>
+      ),
     },
+    { data: "fullName", name: "fullName", title: "Name" },
+    { data: "mobile", name: "mobile", title: "Mobile", className: "dt-left-col" },
+    { data: "workerRole", name: "workerRole", title: "Role", slot: (row) => <Badge status={row.workerRole} /> },
     {
       data: "id",
       name: "actions",
@@ -41,6 +47,25 @@ export default function EmployeesPage() {
       ),
     },
   ];
+
+  async function openLedger(employee: Employee) {
+    setLedgerEmployee(employee);
+    setLedger(null);
+    setLedgerLoading(true);
+    setErr("");
+    try {
+      setLedger(await api.getLedger(employee.id));
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Unable to load employee ledger");
+    } finally {
+      setLedgerLoading(false);
+    }
+  }
+
+  function closeLedger() {
+    setLedgerEmployee(null);
+    setLedger(null);
+  }
 
   function openCreate() {
     setForm(emptyForm());
@@ -143,6 +168,36 @@ export default function EmployeesPage() {
               <Button className="modal-close-button" type="button" variant="ghost" onClick={() => setEditing(null)}>Close</Button>
             </div>
           </form>
+        </Modal>
+      )}
+      {ledgerEmployee && (
+        <Modal title={`Ledger — ${ledgerEmployee.fullName}`} onClose={closeLedger}>
+          <p className="muted">Employee code: {ledgerEmployee.employeeCode}</p>
+          <Alert>{err}</Alert>
+          {ledgerLoading ? (
+            <div className="empty">Loading ledger…</div>
+          ) : ledger ? (
+            <>
+              <div className="balance-pill">
+                <span>Current balance</span>
+                <strong>{inr(ledger.balancePaise)}</strong>
+              </div>
+              <Table headers={["Date", "Entry", "Description", "Amount", "Balance"]} empty="No ledger entries yet.">
+                {ledger.entries.map((entry, index) => (
+                  <tr key={entry.id ?? `${entry.type}-${entry.occurredAt ?? index}`}>
+                    <td>{entry.occurredAt ? new Date(entry.occurredAt).toLocaleDateString() : "—"}</td>
+                    <td>{entry.type}</td>
+                    <td>{entry.description}</td>
+                    <td className="num">{inr(entry.amountPaise)}</td>
+                    <td className="num">{inr(entry.balancePaise)}</td>
+                  </tr>
+                ))}
+              </Table>
+            </>
+          ) : null}
+          <div className="modal-actions">
+            <Button className="modal-close-button" type="button" variant="ghost" onClick={closeLedger}>Close</Button>
+          </div>
         </Modal>
       )}
     </>

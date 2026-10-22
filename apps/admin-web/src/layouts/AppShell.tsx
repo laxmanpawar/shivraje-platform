@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "../shared/ui";
 import { currentUser, logout } from "../shared/auth/session";
@@ -36,42 +36,120 @@ export function AppShell({ children }: { children: ReactNode }) {
   const nav = useNavigate();
   const location = useLocation();
   const user = currentUser();
-  const [open, setOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(false);
+  const [mobileViewport, setMobileViewport] = useState(() => window.matchMedia("(max-width: 860px)").matches);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileRef = useRef<HTMLDivElement>(null);
   const currentLink = [...LINKS].reverse().find((link) =>
     link.end ? location.pathname === link.to : location.pathname.startsWith(link.to),
   );
 
   useEffect(() => {
-    if (!open) return;
+    const mediaQuery = window.matchMedia("(max-width: 860px)");
+    function updateViewport(event: MediaQueryListEvent) {
+      setMobileViewport(event.matches);
+      if (!event.matches) setNavOpen(false);
+    }
+    mediaQuery.addEventListener("change", updateViewport);
+    return () => mediaQuery.removeEventListener("change", updateViewport);
+  }, []);
+
+  useEffect(() => {
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        setNavOpen(false);
+        setProfileOpen(false);
+      }
     }
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [open]);
+  }, []);
+
+  useEffect(() => {
+    if (!profileOpen) return;
+    function closeOnOutsideClick(event: PointerEvent) {
+      if (!profileRef.current?.contains(event.target as Node)) setProfileOpen(false);
+    }
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
+  }, [profileOpen]);
 
   function signOut() {
+    setProfileOpen(false);
     logout();
     nav("/login");
   }
 
+  const initials = (user?.fullName ?? "Admin")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
+  const navigationExpanded = mobileViewport ? navOpen : !navCollapsed;
+  const navigationLabel = mobileViewport
+    ? navOpen ? "Close navigation" : "Open navigation"
+    : navCollapsed ? "Expand navigation" : "Collapse navigation";
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${navCollapsed ? "sidebar-collapsed" : ""}`}>
       <header className="app-topbar">
         <Button
+          className="navigation-trigger"
           variant="ghost"
           type="button"
-          aria-expanded={open}
+          aria-label={navigationLabel}
+          aria-expanded={navigationExpanded}
           aria-controls="primary-navigation"
-          onClick={() => setOpen(true)}
+          title={navigationLabel}
+          onClick={() => {
+            if (mobileViewport) setNavOpen((current) => !current);
+            else setNavCollapsed((current) => !current);
+          }}
         >
-          <span aria-hidden="true">☰</span>
-          <span>Menu</span>
+          <span className="mobile-nav-icon" aria-hidden="true">{mobileViewport && navOpen ? "×" : "☰"}</span>
+          {mobileViewport && <span>{navOpen ? "Close" : "Menu"}</span>}
         </Button>
         <strong>{currentLink?.label ?? "Shivraje Enterprises"}</strong>
+        <div className="profile-menu" ref={profileRef}>
+          <Button
+            className="profile-trigger"
+            variant="ghost"
+            type="button"
+            aria-expanded={profileOpen}
+            aria-haspopup="menu"
+            aria-controls="profile-actions"
+            onClick={() => setProfileOpen((current) => !current)}
+          >
+            <span className="profile-avatar" aria-hidden="true">{initials || "A"}</span>
+            <span className="profile-trigger-copy">
+              <strong>{user?.fullName ?? "Admin"}</strong>
+              <small>{user?.role ?? "owner"}</small>
+            </span>
+            <span className="profile-chevron" aria-hidden="true">⌄</span>
+          </Button>
+          {profileOpen && (
+            <div className="profile-dropdown" id="profile-actions" role="menu" aria-label="Profile actions">
+              <NavLink
+                to="/settings"
+                role="menuitem"
+                className="profile-menu-item"
+                onClick={() => setProfileOpen(false)}
+              >
+                <Ico d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.7 2.94-.09-.02a1.7 1.7 0 0 0-1.83.39l-.07.07h-3.4l-.07-.07a1.7 1.7 0 0 0-1.83-.39l-.09.02-1.7-2.94.06-.06A1.7 1.7 0 0 0 9.4 15l-.09-.05v-3.9L9.4 11a1.7 1.7 0 0 0-.34-1.88L9 9.06l1.7-2.94.09.02a1.7 1.7 0 0 0 1.83-.39l.07-.07h3.4l.07.07a1.7 1.7 0 0 0 1.83.39l.09-.02 1.7 2.94-.06.06A1.7 1.7 0 0 0 19.4 11l.09.05v3.9l-.09.05Z" />
+                Settings
+              </NavLink>
+              <button type="button" className="profile-menu-item" role="menuitem" onClick={signOut}>
+                <Ico d="M10 17l5-5-5-5M15 12H3m9-8h6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6" />
+                Log out
+              </button>
+            </div>
+          )}
+        </div>
       </header>
-      <div className={`overlay ${open ? "open" : ""}`} onClick={() => setOpen(false)} aria-hidden="true" />
-      <aside className={`app-side ${open ? "open" : ""}`} id="primary-navigation" aria-label="Main navigation">
+      <div className={`overlay ${navOpen ? "open" : ""}`} onClick={() => setNavOpen(false)} aria-hidden="true" />
+      <aside className={`app-side ${navOpen ? "open" : ""}`} id="primary-navigation" aria-label="Main navigation">
         <div className="brand">
           <div className="brand-mark">
             <Sun />
@@ -86,25 +164,24 @@ export function AppShell({ children }: { children: ReactNode }) {
           variant="ghost"
           type="button"
           aria-label="Close navigation menu"
-          onClick={() => setOpen(false)}
+          onClick={() => setNavOpen(false)}
         >
           Close
         </Button>
-        {LINKS.map((l) => (
-          <NavLink key={l.to} to={l.to} end={l.end} className="nav-link" onClick={() => setOpen(false)}>
+        {LINKS.filter((link) => link.to !== "/settings").map((l) => (
+          <NavLink
+            key={l.to}
+            to={l.to}
+            end={l.end}
+            className="nav-link"
+            title={navCollapsed ? l.label : undefined}
+            aria-label={navCollapsed ? l.label : undefined}
+            onClick={() => setNavOpen(false)}
+          >
             {l.icon}
-            {l.label}
+            <span className="nav-link-label">{l.label}</span>
           </NavLink>
         ))}
-        <div className="side-foot">
-          <div className="side-user">
-            <strong>{user?.fullName ?? "Admin"}</strong>
-            <span>{user?.role ?? "owner"}</span>
-          </div>
-          <Button className="btn-link" variant="ghost" onClick={signOut}>
-            Logout
-          </Button>
-        </div>
       </aside>
       <main className="app-main">{children}</main>
     </div>

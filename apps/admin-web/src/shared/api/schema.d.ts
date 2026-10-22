@@ -270,6 +270,8 @@ export interface components {
       assigned?: number;
       completed?: number;
       /** Format: int64 */
+      earnedPaise?: number;
+      /** Format: int64 */
       paidPaise?: number;
       /** Format: int64 */
       balancePaise?: number;

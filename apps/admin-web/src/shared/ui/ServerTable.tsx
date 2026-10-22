@@ -13,6 +13,7 @@ export type ServerColumn<T> = {
   title: string;
   orderable?: boolean;
   searchable?: boolean;
+  className?: string;
   slot?: (row: T) => JSX.Element;
 };
 
@@ -144,7 +145,10 @@ export function ServerTable<T extends RowWithId>({
       title: col.title,
       orderable: col.orderable !== false,
       searchable: col.searchable !== false,
-      className: col.name === "actions" || col.name === "ledger" ? "dt-actions-col" : "",
+      className: [
+        col.name === "actions" || col.name === "ledger" ? "dt-actions-col" : "",
+        col.className ?? "",
+      ].filter(Boolean).join(" "),
     })),
   ];
 

@@ -840,6 +840,7 @@ components:
         fullName: { type: string }
         assigned: { type: integer }
         completed: { type: integer }
+        earnedPaise: { type: integer, format: int64 }
         paidPaise: { type: integer, format: int64 }
         balancePaise: { type: integer, format: int64 }
     Dashboard:

@@ -49,13 +49,17 @@ func (a *API) Dashboard(c *gin.Context) {
 		a.db(c).Model(&models.LedgerEntry{}).
 			Where("employee_id = ? AND entry_type = ?", e.ID, "PAYMENT").
 			Select("COALESCE(SUM(amount_paise),0)").Scan(&paid)
+		var earned int64
+		a.db(c).Model(&models.LedgerEntry{}).
+			Where("employee_id = ? AND entry_type = ?", e.ID, "EARNING").
+			Select("COALESCE(SUM(amount_paise),0)").Scan(&earned)
 		var ledgerSum int64
 		a.db(c).Model(&models.LedgerEntry{}).
 			Where("employee_id = ?", e.ID).
 			Select("COALESCE(SUM(amount_paise),0)").Scan(&ledgerSum)
 		workforce = append(workforce, gin.H{
 			"id": e.ID, "fullName": e.FullName, "assigned": assigned, "completed": done,
-			"paidPaise": paid, "balancePaise": e.OpeningBalancePaise + ledgerSum,
+			"earnedPaise": earned, "paidPaise": paid, "balancePaise": e.OpeningBalancePaise + ledgerSum,
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{
