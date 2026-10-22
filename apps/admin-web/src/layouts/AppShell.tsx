@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { useEffect, useState, type ReactNode } from "react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "../shared/ui";
 import { currentUser, logout } from "../shared/auth/session";
 
@@ -33,8 +33,21 @@ function Sun() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const nav = useNavigate();
+  const location = useLocation();
   const user = currentUser();
   const [open, setOpen] = useState(false);
+  const currentLink = [...LINKS].reverse().find((link) =>
+    link.end ? location.pathname === link.to : location.pathname.startsWith(link.to),
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [open]);
 
   function signOut() {
     logout();
@@ -44,13 +57,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="app-shell">
       <header className="app-topbar">
-        <Button variant="ghost" onClick={() => setOpen(true)}>
-          Menu
+        <Button
+          variant="ghost"
+          type="button"
+          aria-expanded={open}
+          aria-controls="primary-navigation"
+          onClick={() => setOpen(true)}
+        >
+          <span aria-hidden="true">☰</span>
+          <span>Menu</span>
         </Button>
-        <strong>Shivraje Enterprises</strong>
+        <strong>{currentLink?.label ?? "Shivraje Enterprises"}</strong>
       </header>
-      <div className={`overlay ${open ? "open" : ""}`} onClick={() => setOpen(false)} />
-      <aside className={`app-side ${open ? "open" : ""}`}>
+      <div className={`overlay ${open ? "open" : ""}`} onClick={() => setOpen(false)} aria-hidden="true" />
+      <aside className={`app-side ${open ? "open" : ""}`} id="primary-navigation" aria-label="Main navigation">
         <div className="brand">
           <div className="brand-mark">
             <Sun />
@@ -60,6 +80,15 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="brand-sub">Workforce &amp; payments</div>
           </div>
         </div>
+        <Button
+          className="mobile-nav-close"
+          variant="ghost"
+          type="button"
+          aria-label="Close navigation menu"
+          onClick={() => setOpen(false)}
+        >
+          Close
+        </Button>
         {LINKS.map((l) => (
           <NavLink key={l.to} to={l.to} end={l.end} className="nav-link" onClick={() => setOpen(false)}>
             {l.icon}

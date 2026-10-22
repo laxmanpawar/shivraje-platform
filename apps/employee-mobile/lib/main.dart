@@ -1,305 +1,367 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
+
+import 'admin_screens.dart';
+import 'admin_widgets.dart';
 import 'api.dart';
+import 'models.dart';
 
-void main() {
-  runApp(const ShivrajeApp());
-}
+const _navy = Color(0xFF123B5D);
+const _canvas = Color(0xFFF4F7FA);
 
-class ShivrajeApp extends StatelessWidget {
-  const ShivrajeApp({super.key});
+void main() => runApp(const ShivrajeAdminApp());
+
+class ShivrajeAdminApp extends StatelessWidget {
+  const ShivrajeAdminApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Shivraje',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0B3D66), primary: const Color(0xFF0B3D66)),
-        useMaterial3: true,
-      ),
-      home: const Gate(),
-    );
-  }
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'Shivraje Admin',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          useMaterial3: true,
+          colorScheme: ColorScheme.fromSeed(seedColor: _navy, surface: _canvas),
+          scaffoldBackgroundColor: _canvas,
+          appBarTheme: const AppBarTheme(
+            backgroundColor: _canvas,
+            foregroundColor: _navy,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+          ),
+          cardTheme: CardThemeData(
+            color: Colors.white,
+            elevation: 0,
+            margin: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: const BorderSide(color: Color(0xFFE4EAF0)),
+            ),
+          ),
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: Color(0xFFDDE5EC)),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: Color(0xFFDDE5EC)),
+            ),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          ),
+          filledButtonTheme: FilledButtonThemeData(
+            style: FilledButton.styleFrom(
+              backgroundColor: _navy,
+              foregroundColor: Colors.white,
+              minimumSize: const Size(48, 48),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+          outlinedButtonTheme: OutlinedButtonThemeData(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(44, 44),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+        ),
+        home: const Gate(),
+      );
 }
 
 class Gate extends StatefulWidget {
   const Gate({super.key});
+
   @override
   State<Gate> createState() => _GateState();
 }
 
 class _GateState extends State<Gate> {
-  bool? authed;
+  AdminUser? _user;
+  bool _loading = true;
+
   @override
   void initState() {
     super.initState();
-    SharedPreferences.getInstance().then((p) {
-      setState(() => authed = p.getString('accessToken') != null);
+    Api.onUnauthorized = () async {
+      if (mounted) setState(() => _user = null);
+    };
+    _restoreSession();
+  }
+
+  Future<void> _restoreSession() async {
+    final user = await Api.savedUser();
+    if (mounted) setState(() {
+      _user = user;
+      _loading = false;
     });
+  }
+
+  Future<void> _signOut() async {
+    await Api.logout();
+    if (mounted) setState(() => _user = null);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (authed == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    return authed! ? const Home() : const LoginPage();
+    if (_loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_user == null) {
+      return LoginScreen(onSignedIn: (user) => setState(() => _user = user));
+    }
+    return AdminShell(user: _user!, onSignOut: _signOut);
   }
 }
 
-class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({required this.onSignedIn, super.key});
+
+  final ValueChanged<AdminUser> onSignedIn;
+
   @override
-  State<LoginPage> createState() => _LoginPageState();
+  State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginPageState extends State<LoginPage> {
-  final id = TextEditingController(text: 'INST001');
-  final pw = TextEditingController(text: 'ChangeMe@123');
-  String? err;
-  bool busy = false;
+class _LoginScreenState extends State<LoginScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _identifier = TextEditingController();
+  final _password = TextEditingController();
+  bool _busy = false;
+  bool _hidePassword = true;
+  String? _error;
 
-  Future<void> submit() async {
+  @override
+  void dispose() {
+    _identifier.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
     setState(() {
-      busy = true;
-      err = null;
+      _busy = true;
+      _error = null;
     });
     try {
-      await Api.login(id.text.trim(), pw.text);
-      if (!mounted) return;
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const Home()));
-    } catch (e) {
-      setState(() => err = e.toString());
+      final user = await Api.login(_identifier.text.trim(), _password.text);
+      widget.onSignedIn(user);
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
     return Scaffold(
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Text('Shivraje Enterprises', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF0B3D66))),
-            const SizedBox(height: 8),
-            const Text('Mobile number or employee code'),
-            TextField(controller: id, decoration: const InputDecoration(labelText: 'Identifier')),
-            TextField(controller: pw, obscureText: true, decoration: const InputDecoration(labelText: 'Password')),
-            if (err != null) Text(err!, style: const TextStyle(color: Colors.red)),
-            const SizedBox(height: 12),
-            FilledButton(onPressed: busy ? null : submit, child: const Text('Sign in')),
-          ],
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: width > 600 ? 440 : 480),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(28),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          height: 60,
+                          width: 60,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE9F0F6),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: const Icon(Icons.admin_panel_settings_outlined, color: _navy, size: 32),
+                        ),
+                        const SizedBox(height: 22),
+                        Text('Shivraje Admin', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 6),
+                        Text('Sign in to manage sites, employees and payments.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.blueGrey)),
+                        const SizedBox(height: 24),
+                        TextFormField(
+                          controller: _identifier,
+                          textInputAction: TextInputAction.next,
+                          autofillHints: const [AutofillHints.username],
+                          decoration: const InputDecoration(labelText: 'Mobile number or employee code', prefixIcon: Icon(Icons.person_outline)),
+                          validator: (value) => (value ?? '').trim().isEmpty ? 'Enter your account identifier' : null,
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _password,
+                          obscureText: _hidePassword,
+                          onFieldSubmitted: (_) => _submit(),
+                          autofillHints: const [AutofillHints.password],
+                          decoration: InputDecoration(
+                            labelText: 'Password',
+                            prefixIcon: const Icon(Icons.lock_outline),
+                            suffixIcon: IconButton(
+                              onPressed: () => setState(() => _hidePassword = !_hidePassword),
+                              icon: Icon(_hidePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                            ),
+                          ),
+                          validator: (value) => (value ?? '').isEmpty ? 'Enter your password' : null,
+                        ),
+                        if (_error != null) ...[
+                          const SizedBox(height: 14),
+                          InlineError(message: _error!),
+                        ],
+                        const SizedBox(height: 20),
+                        FilledButton(
+                          onPressed: _busy ? null : _submit,
+                          child: _busy
+                              ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                              : const Text('Sign in'),
+                        ),
+                        const SizedBox(height: 14),
+                        Text('Admin accounts only', textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Colors.blueGrey)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-class Home extends StatefulWidget {
-  const Home({super.key});
+class AdminShell extends StatefulWidget {
+  const AdminShell({required this.user, required this.onSignOut, super.key});
+
+  final AdminUser user;
+  final Future<void> Function() onSignOut;
+
   @override
-  State<Home> createState() => _HomeState();
+  State<AdminShell> createState() => _AdminShellState();
 }
 
-class _HomeState extends State<Home> {
-  int tab = 0;
+class _AdminShellState extends State<AdminShell> {
+  int _selectedIndex = 0;
+
+  List<_Destination> get _destinations {
+    if (widget.user.role == 'accountant') {
+      return const [
+        _Destination('Finance', Icons.payments_outlined),
+      ];
+    }
+    return [
+      const _Destination('Overview', Icons.space_dashboard_outlined),
+      const _Destination('Sites', Icons.location_city_outlined),
+      const _Destination('Employees', Icons.groups_outlined),
+      const _Destination('Rate cards', Icons.price_change_outlined),
+      if (widget.user.role == 'owner' || widget.user.role == 'admin') const _Destination('Finance', Icons.account_balance_wallet_outlined),
+    ];
+  }
+
+  Widget _pageFor(_Destination destination) {
+    switch (destination.label) {
+      case 'Overview':
+        return const DashboardScreen();
+      case 'Sites':
+        return SitesScreen(canApprove: widget.user.role == 'owner' || widget.user.role == 'admin');
+      case 'Employees':
+        return const EmployeesScreen();
+      case 'Rate cards':
+        return const RateCardsScreen();
+      case 'Finance':
+        return const FinanceScreen();
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  Future<void> _confirmSignOut() async {
+    final shouldSignOut = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: const Text('Your secure session will be cleared from this device.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sign out')),
+        ],
+      ),
+    );
+    if (shouldSignOut == true) await widget.onSignOut();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final destinations = _destinations;
+    if (_selectedIndex >= destinations.length) _selectedIndex = 0;
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final page = _pageFor(destinations[_selectedIndex]);
     return Scaffold(
       appBar: AppBar(
-        title: Text(tab == 0 ? 'Assigned sites' : 'My ledger'),
+        titleSpacing: 20,
+        title: Row(
+          children: [
+            const Icon(Icons.water_drop_rounded, color: _navy),
+            const SizedBox(width: 10),
+            const Text('Shivraje'),
+            const SizedBox(width: 10),
+            Text('ADMIN', style: Theme.of(context).textTheme.labelSmall?.copyWith(letterSpacing: 1.2, color: Colors.blueGrey)),
+          ],
+        ),
         actions: [
-          IconButton(
-            onPressed: () async {
-              await Api.logout();
-              if (!context.mounted) return;
-              Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginPage()));
-            },
-            icon: const Icon(Icons.logout),
-          )
+          if (wide) ...[
+            CircleAvatar(
+              radius: 17,
+              backgroundColor: const Color(0xFFE6EEF5),
+              child: Text(widget.user.fullName.isEmpty ? 'A' : widget.user.fullName[0].toUpperCase(), style: const TextStyle(color: _navy, fontWeight: FontWeight.bold)),
+            ),
+            const SizedBox(width: 9),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 180),
+              child: Text(widget.user.fullName, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+          IconButton(tooltip: 'Sign out', onPressed: _confirmSignOut, icon: const Icon(Icons.logout)),
+          const SizedBox(width: 8),
         ],
       ),
-      body: tab == 0 ? const SiteList() : const LedgerView(),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (i) => setState(() => tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.wb_sunny_outlined), label: 'Sites'),
-          NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'Ledger'),
-        ],
-      ),
-    );
-  }
-}
-
-class SiteList extends StatefulWidget {
-  const SiteList({super.key});
-  @override
-  State<SiteList> createState() => _SiteListState();
-}
-
-class _SiteListState extends State<SiteList> {
-  List sites = [];
-  String? err;
-
-  Future<void> load() async {
-    try {
-      final d = await Api.get('/me/sites');
-      setState(() => sites = (d['sites'] as List?) ?? []);
-    } catch (e) {
-      setState(() => err = e.toString());
-    }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    load();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (err != null) return Center(child: Text(err!));
-    if (sites.isEmpty) return const Center(child: Text('No assigned open sites'));
-    return RefreshIndicator(
-      onRefresh: load,
-      child: ListView.builder(
-        itemCount: sites.length,
-        itemBuilder: (_, i) {
-          final s = sites[i] as Map<String, dynamic>;
-          return ListTile(
-            title: Text('${s['projectNo'] ?? ''} · ${s['beneficiaryName']}'),
-            subtitle: Text('${s['status']} · ${s['capacity'] ?? ''} · est. ₹${((s['estimatedEarningPaise'] ?? 0) as num) / 100}'),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SitePage(id: s['id'] as String))),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class SitePage extends StatefulWidget {
-  final String id;
-  const SitePage({super.key, required this.id});
-  @override
-  State<SitePage> createState() => _SitePageState();
-}
-
-class _SitePageState extends State<SitePage> {
-  Map<String, dynamic>? data;
-  String? err;
-  final reason = TextEditingController();
-  final date = TextEditingController();
-
-  Future<void> load() async {
-    try {
-      final d = await Api.get('/sites/${widget.id}');
-      setState(() => data = d);
-    } catch (e) {
-      setState(() => err = e.toString());
-    }
-  }
-
-  Future<void> act(String path, Map<String, dynamic> body) async {
-    try {
-      await Api.post('/sites/${widget.id}/$path', body, auth: true);
-      await load();
-    } catch (e) {
-      setState(() => err = e.toString());
-    }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    load();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (data == null) return Scaffold(appBar: AppBar(), body: Center(child: err == null ? const CircularProgressIndicator() : Text(err!)));
-    final site = data!['site'] as Map<String, dynamic>;
-    final team = (data!['team'] as List?) ?? [];
-    final status = site['status'] as String? ?? '';
-    return Scaffold(
-      appBar: AppBar(title: Text(site['beneficiaryName'] ?? 'Site')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: Row(
         children: [
-          Text('Project ${site['projectNo']} · ${site['beneficiaryId']}'),
-          Text('${site['address']}, ${site['city']}'),
-          Text('Aging ${site['aging'] ?? '—'} · $status'),
-          TextButton(
-            onPressed: () {
-              final q = Uri.encodeComponent('${site['address'] ?? ''} ${site['city'] ?? ''}');
-              launchUrl(Uri.parse('https://www.google.com/maps/search/?api=1&query=$q'));
-            },
-            child: const Text('Navigate'),
-          ),
-          const SizedBox(height: 8),
-          const Text('Team (estimated — not paid until admin approval)', style: TextStyle(fontWeight: FontWeight.w600)),
-          ...team.map((t) {
-            final m = t as Map<String, dynamic>;
-            return ListTile(
-              dense: true,
-              title: Text('${m['role']} · ${m['fullName']}'),
-              trailing: Text('₹${((m['earningPaise'] ?? 0) as num) / 100}'),
-            );
-          }),
-          if (err != null) Text(err!, style: const TextStyle(color: Colors.red)),
-          if (status == 'ASSIGNED')
-            FilledButton(onPressed: () => act('start', {}), child: const Text('Start installation')),
-          if (status == 'IN_PROGRESS') ...[
-            TextField(controller: date, decoration: const InputDecoration(labelText: 'Completion date YYYY-MM-DD')),
-            FilledButton(onPressed: () => act('complete', {'completionDate': date.text}), child: const Text('Mark completed')),
-            TextField(controller: reason, decoration: const InputDecoration(labelText: 'Block reason')),
-            OutlinedButton(onPressed: () => act('block', {'reason': reason.text}), child: const Text('Mark blocked')),
-          ],
-          if (status == 'BLOCKED') ...[
-            TextField(controller: reason, decoration: const InputDecoration(labelText: 'Resume note')),
-            FilledButton(onPressed: () => act('resume', {'reason': reason.text}), child: const Text('Resume work')),
-          ],
+          if (wide)
+            NavigationRail(
+              selectedIndex: _selectedIndex,
+              onDestinationSelected: (value) => setState(() => _selectedIndex = value),
+              labelType: NavigationRailLabelType.all,
+              backgroundColor: Colors.white,
+              destinations: [
+                for (final item in destinations)
+                  NavigationRailDestination(icon: Icon(item.icon), selectedIcon: Icon(item.icon), label: Text(item.label)),
+              ],
+            ),
+          Expanded(child: page),
         ],
       ),
+      bottomNavigationBar: wide
+          ? null
+          : NavigationBar(
+              selectedIndex: _selectedIndex,
+              onDestinationSelected: (value) => setState(() => _selectedIndex = value),
+              destinations: [
+                for (final item in destinations)
+                  NavigationDestination(icon: Icon(item.icon), label: item.label),
+              ],
+            ),
     );
   }
 }
 
-class LedgerView extends StatefulWidget {
-  const LedgerView({super.key});
-  @override
-  State<LedgerView> createState() => _LedgerViewState();
-}
-
-class _LedgerViewState extends State<LedgerView> {
-  Map<String, dynamic>? data;
-  String? err;
-  @override
-  void initState() {
-    super.initState();
-    Api.get('/me/ledger').then((d) => setState(() => data = d)).catchError((e) => setState(() => err = e.toString()));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (data == null) return Center(child: err == null ? const CircularProgressIndicator() : Text(err!));
-    final entries = (data!['entries'] as List?) ?? [];
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text('Balance ₹${((data!['balancePaise'] ?? 0) as num) / 100}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
-        const Text('Approved earnings and payments only'),
-        ...entries.map((e) {
-          final m = e as Map<String, dynamic>;
-          return ListTile(
-            title: Text('${m['type']} · ${m['description']}'),
-            trailing: Text('₹${((m['amountPaise'] ?? 0) as num) / 100}'),
-          );
-        }),
-      ],
-    );
-  }
+class _Destination {
+  const _Destination(this.label, this.icon);
+  final String label;
+  final IconData icon;
 }
