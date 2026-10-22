@@ -10,6 +10,7 @@ import EmployeesPage from "./pages/Employees";
 import TemplatesPage from "./pages/Templates";
 import PaymentsPage from "./pages/Payments";
 import ReportsPage from "./pages/Reports";
+import SettingsPage from "./pages/Settings";
 
 function Guard({ children }: { children: ReactNode }) {
   if (!currentUser()) return <Navigate to="/login" replace />;
@@ -33,6 +34,7 @@ export default function App() {
                 <Route path="/templates" element={<TemplatesPage />} />
                 <Route path="/payments" element={<PaymentsPage />} />
                 <Route path="/reports" element={<ReportsPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
               </Routes>
             </AppShell>
           </Guard>

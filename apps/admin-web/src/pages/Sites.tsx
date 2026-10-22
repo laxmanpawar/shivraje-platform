@@ -351,6 +351,7 @@ export default function SitesPage() {
             </div>
             <div className="modal-actions">
               <Button type="submit">{editing === "new" ? "Create site" : "Save changes"}</Button>
+              <Button className="modal-close-button" type="button" variant="ghost" onClick={() => setEditing(null)}>Close</Button>
             </div>
           </form>
         </Modal>

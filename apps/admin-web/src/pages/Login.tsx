@@ -5,8 +5,8 @@ import { Alert, Button, Field, Input } from "../shared/ui";
 
 export default function Login() {
   const nav = useNavigate();
-  const [identifier, setIdentifier] = useState("ADMIN");
-  const [password, setPassword] = useState("ChangeMe@123");
+  const [identifier, setIdentifier] = useState("SH0001");
+  const [password, setPassword] = useState("Shivraje@123");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 

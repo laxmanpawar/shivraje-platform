@@ -10,6 +10,7 @@ const LINKS: Array<{ to: string; label: string; end?: boolean; icon: ReactNode }
   { to: "/templates", label: "Rate cards", icon: <Ico d="M6 4h12v16H6zM9 8h6M9 12h6M9 16h3" /> },
   { to: "/payments", label: "Payments", icon: <Ico d="M3 7h18v10H3zM3 11h18" /> },
   { to: "/reports", label: "Reports", icon: <Ico d="M5 19V9M12 19V5M19 19v-7" /> },
+  { to: "/settings", label: "Settings", icon: <Ico d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.7 2.94-.09-.02a1.7 1.7 0 0 0-1.83.39l-.07.07h-3.4l-.07-.07a1.7 1.7 0 0 0-1.83-.39l-.09.02-1.7-2.94.06-.06A1.7 1.7 0 0 0 9.4 15l-.09-.05v-3.9L9.4 11a1.7 1.7 0 0 0-.34-1.88L9 9.06l1.7-2.94.09.02a1.7 1.7 0 0 0 1.83-.39l.07-.07h3.4l.07.07a1.7 1.7 0 0 0 1.83.39l.09-.02 1.7 2.94-.06.06A1.7 1.7 0 0 0 19.4 11l.09.05v3.9l-.09.05Z" /> },
 ];
 
 function Ico({ d }: { d: string }) {

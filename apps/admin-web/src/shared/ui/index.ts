@@ -10,3 +10,4 @@ export { Spinner } from "./Spinner";
 export { ServerTable, type ServerColumn } from "./ServerTable";
 export { Modal } from "./Modal";
 export { ActionIcon, IconButton } from "./IconAction";
+export { ThemeToggle } from "./ThemeToggle";

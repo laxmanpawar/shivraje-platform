@@ -140,6 +140,7 @@ export default function EmployeesPage() {
             </div>
             <div className="modal-actions">
               <Button type="submit">{editing === "new" ? "Create employee" : "Save changes"}</Button>
+              <Button className="modal-close-button" type="button" variant="ghost" onClick={() => setEditing(null)}>Close</Button>
             </div>
           </form>
         </Modal>

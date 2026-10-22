@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api } from "../shared/api";
 import type { RateRule, RateTemplate } from "../shared/api/types";
 import { inr } from "../shared/lib/money";
-import { Alert, Button, Field, IconButton, Input, Modal, PageHeader, ServerTable, type ServerColumn } from "../shared/ui";
+import { Alert, Button, Field, IconButton, Input, Modal, PageHeader } from "../shared/ui";
+
+const CAPACITIES = ["3HP", "5HP", "7.5HP", "10HP"];
 
 const emptyRules = (): RateRule[] => [
   { capacity: "3HP", sitePoolPaise: 230000, helperSharePaise: 50000 },
@@ -18,39 +20,23 @@ export default function TemplatesPage() {
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [reloadToken, setReloadToken] = useState(0);
+  const [templates, setTemplates] = useState<RateTemplate[]>([]);
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
 
-  const columns: Array<ServerColumn<RateTemplate>> = [
-    { data: "name", name: "name", title: "Name" },
-    { data: "version", name: "version", title: "Version" },
-    {
-      data: "id",
-      name: "rules",
-      title: "Rates",
-      orderable: false,
-      slot: (row) => (
-        <div className="rate-lines">
-          {(row.rules ?? []).map((rule) => (
-            <span key={rule.capacity}>
-              {rule.capacity} {inr(rule.sitePoolPaise)} pool / {inr(rule.helperSharePaise)} helper
-            </span>
-          ))}
-        </div>
-      ),
-    },
-    {
-      data: "id",
-      name: "actions",
-      title: "Actions",
-      orderable: false,
-      searchable: false,
-      slot: (row) => (
-        <div className="row-actions">
-          <IconButton icon="edit" label="Edit rate card" onClick={() => openEdit(row)} />
-          <IconButton icon="delete" label="Delete rate card" variant="danger" onClick={() => remove(row)} />
-        </div>
-      ),
-    },
-  ];
+  useEffect(() => {
+    setLoading(true);
+    api.listTemplates()
+      .then(setTemplates)
+      .catch((error: Error) => setErr(error.message))
+      .finally(() => setLoading(false));
+  }, [reloadToken]);
+
+  const filteredTemplates = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return templates;
+    return templates.filter((template) => template.name.toLowerCase().includes(query));
+  }, [search, templates]);
 
   function openCreate() {
     setName("");
@@ -93,24 +79,73 @@ export default function TemplatesPage() {
 
   return (
     <>
-      <PageHeader title="Rate cards" subtitle="Each capacity has a site pool and one helper share. Edits create a new version so existing assignments keep their snapshot." />
+      <PageHeader title="Rate cards" subtitle="Compare default installer and helper wages by pump capacity. Edits create a new version; existing assignments keep their snapshot." />
       <Alert tone="ok">{msg}</Alert>
       <Alert>{err}</Alert>
       <div className="card">
         <div className="card-body">
-          <ServerTable
-            columns={columns}
-            selectable={false}
-            defaultOrder={{ name: "name", dir: "asc" }}
-            reloadToken={reloadToken}
-            fetchPage={(query) => api.listTemplatesPage(query)}
-            onError={setErr}
-            toolbar={() => (
-              <Button type="button" onClick={openCreate}>
-                Add rate card
-              </Button>
-            )}
-          />
+          <div className="rate-card-toolbar">
+            <Input
+              aria-label="Search rate cards"
+              placeholder="Search rate cards"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            <Button type="button" onClick={openCreate}>Add rate card</Button>
+          </div>
+          <div className="table-wrap">
+            <table className="data-table rate-card-table">
+              <thead>
+                <tr>
+                  <th rowSpan={2} scope="col">Rate card</th>
+                  {CAPACITIES.map((capacity) => (
+                    <th key={capacity} colSpan={2} scope="colgroup">{capacity} wages</th>
+                  ))}
+                  <th rowSpan={2} scope="col">Version</th>
+                  <th rowSpan={2} scope="col">Actions</th>
+                </tr>
+                <tr>
+                  {CAPACITIES.flatMap((capacity) => [
+                    <th key={`${capacity}-installer`} scope="col">Installer</th>,
+                    <th key={`${capacity}-helper`} scope="col">Helper</th>,
+                  ])}
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr><td className="empty" colSpan={11}>Loading rate cards…</td></tr>
+                ) : filteredTemplates.length === 0 ? (
+                  <tr><td className="empty" colSpan={11}>{search ? "No rate cards match your search." : "No rate cards yet."}</td></tr>
+                ) : filteredTemplates.map((template) => (
+                  <tr key={template.id}>
+                    <th scope="row">{template.name}</th>
+                    {CAPACITIES.flatMap((capacity) => {
+                      const rule = template.rules?.find((item) => item.capacity === capacity);
+                      const defaultInstallerWage = rule ? rule.sitePoolPaise - rule.helperSharePaise : null;
+                      return [
+                        <td key={`${capacity}-installer`} className="num">
+                          {defaultInstallerWage === null ? "—" : inr(defaultInstallerWage)}
+                        </td>,
+                        <td key={`${capacity}-helper`} className="num">
+                          {rule ? inr(rule.helperSharePaise) : "—"}
+                        </td>,
+                      ];
+                    })}
+                    <td className="num">v{template.version}</td>
+                    <td>
+                      <div className="row-actions">
+                        <IconButton icon="edit" label={`Edit ${template.name}`} onClick={() => openEdit(template)} />
+                        <IconButton icon="delete" label={`Delete ${template.name}`} variant="danger" onClick={() => remove(template)} />
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="rate-card-note">
+            Installer wages shown assume one installer and one helper. Actual installer earnings use the remaining site pool and may be divided among assigned installers; overrides can be set during assignment.
+          </p>
         </div>
       </div>
       {editing && (
@@ -150,6 +185,7 @@ export default function TemplatesPage() {
             ))}
             <div className="modal-actions">
               <Button type="submit">{editing === "new" ? "Create rate card" : "Save new version"}</Button>
+              <Button className="modal-close-button" type="button" variant="ghost" onClick={() => setEditing(null)}>Close</Button>
             </div>
           </form>
         </Modal>

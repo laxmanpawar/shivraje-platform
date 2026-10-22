@@ -20,9 +20,6 @@ export function Modal({
       >
         <div className="modal-head">
           <h3>{title}</h3>
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Close
-          </button>
         </div>
         {children}
       </div>

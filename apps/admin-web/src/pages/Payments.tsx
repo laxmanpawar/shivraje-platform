@@ -29,13 +29,13 @@ export default function PaymentsPage() {
   }, [params]);
 
   const columns: Array<ServerColumn<PaymentRow>> = [
+    { data: "fullName", name: "fullName", title: "Employee" },
     {
       data: "occurredAt",
       name: "occurredAt",
       title: "Date",
       slot: (row) => <>{row.occurredAt ? new Date(row.occurredAt).toLocaleDateString() : ""}</>,
     },
-    { data: "fullName", name: "fullName", title: "Employee" },
     { data: "employeeCode", name: "employeeCode", title: "Code" },
     { data: "amountPaise", name: "amountPaise", title: "Amount", slot: (row) => <>{inr(row.amountPaise)}</> },
     { data: "method", name: "method", title: "Method" },
@@ -170,6 +170,7 @@ export default function PaymentsPage() {
             </div>
             <div className="modal-actions">
               <Button type="submit">{editing === "new" ? "Create payment" : "Save changes"}</Button>
+              <Button className="modal-close-button" type="button" variant="ghost" onClick={() => setEditing(null)}>Close</Button>
             </div>
           </form>
         </Modal>

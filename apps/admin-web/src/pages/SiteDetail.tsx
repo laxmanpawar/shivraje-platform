@@ -430,7 +430,7 @@ export default function SiteDetailPage() {
           {!validInstallerWages && rateRule && (
             <Alert>Lead wage overrides exceed the available installer share or contain an invalid amount.</Alert>
           )}
-          <div className="modal-actions assignment-modal-actions">
+          <div className="modal-actions">
             <Button
               type="button"
               variant="accent"
@@ -449,7 +449,7 @@ export default function SiteDetailPage() {
             >
               {saving ? "Saving…" : team.length ? "Save team" : "Assign team"}
             </Button>
-            <Button type="button" variant="ghost" disabled={saving} onClick={() => setAssignmentOpen(false)}>
+            <Button className="modal-close-button" type="button" variant="ghost" disabled={saving} onClick={() => setAssignmentOpen(false)}>
               Close
             </Button>
           </div>
