@@ -1,12 +1,14 @@
 .env
 .env.local
+.image-publish-state
+.image-publish-state.tmp
 *.exe
 *.exe~
 *.dll
 *.so
-*.dylib
 *.xlsx
 *.csv
+*.dylib
 bin/
 dist/
 node_modules/

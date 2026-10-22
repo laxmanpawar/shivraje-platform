@@ -77,7 +77,9 @@ curl http://localhost:8080/health
 
 Expected: `{"ok":true}`
 
-On first boot with `SEED=true`, the API applies SQL migrations and inserts demo users and a rate template.
+On first boot with `SEED=true`, the API applies SQL migrations and creates the
+configured initial administrator plus the default rate template. After that
+account is created, set `SEED=false`.
 
 ### API environment (`services/api/.env`)
 
@@ -99,22 +101,20 @@ DATABASE_URL=file:shivraje.db?cache=shared&_pragma=foreign_keys(1)
 | `DATABASE_URL` | `postgres://shivraje:shivraje@localhost:5432/shivraje?sslmode=disable` | DSN for the chosen driver |
 | `JWT_SECRET` | change in any shared environment | Signing key for access tokens |
 | `CORS_ORIGIN` | `http://localhost:5173` | Admin origin |
-| `SEED` | `true` | Set `false` after the first successful boot in production |
+| `SEED` | `false` | Set `true` for a one-time initial admin account and rate setup |
+| `SEED_ADMIN_CODE` | empty | Employee code for the initial admin; required when seeding |
+| `SEED_ADMIN_MOBILE` | empty | Mobile for the initial admin; required when seeding |
+| `SEED_ADMIN_NAME` | empty | Full name for the initial admin; required when seeding |
+| `SEED_ADMIN_PASSWORD` | empty | Initial password (minimum 12 characters); required when seeding |
 
 Never commit a production `.env`. `.env` is gitignored.
 
-### Seeded logins (password for all: `ChangeMe@123`)
+### Initial administrator
 
-| Who | Employee code | Mobile | Role |
-|---|---|---|---|
-| Owner | `ADMIN` | `9999999999` | Admin web |
-| Installer | `INST001` | `8888880001` | Field app |
-| Helper | `HELP001` | `8888880002` | Field app |
-| Helper | `HELP002` | `8888880003` | Field app |
-
-Login identifier can be **employee code or mobile number**.
-
-Change these passwords before any real data is stored.
+The first boot can create an administrator using the four `SEED_ADMIN_*`
+settings above. Login identifier can be the configured employee code or mobile
+number. Once the account exists, set `SEED=false`; additional employees can be
+created from the admin UI.
 
 ## 3. Start the admin web app
 
@@ -128,7 +128,8 @@ npm run dev
 
 Open **http://localhost:5173**. Vite proxies `/api` to `http://localhost:8080`.
 
-Sign in as `ADMIN` / `ChangeMe@123`.
+Sign in using the employee code or mobile number and password configured through
+`SEED_ADMIN_CODE`, `SEED_ADMIN_MOBILE`, and `SEED_ADMIN_PASSWORD`.
 
 Production build of the admin UI:
 
@@ -194,10 +195,10 @@ Use three environments: `dev`, `staging`, `production`.
 For each:
 
 - Strong unique `JWT_SECRET`
-- `SEED=false` after initial bootstrap (create the first owner out-of-band if you do not seed)
+- Use `SEED=true` only for the initial boot with unique `SEED_ADMIN_*` credentials; set it to `false` after the first admin is created
 - `DATABASE_URL` pointing at that environment’s Postgres (`sslmode=require` on managed hosts)
 - `CORS_ORIGIN` set to the real admin HTTPS origin
-- Change every seeded password or delete seed users
+- Remove initial-admin password values from deployment configuration after bootstrap
 
 ### 2. Database
 
@@ -311,7 +312,7 @@ Deploy staging from `main`; promote to production with a tagged release.
 | `go` is not recognized | Re-open the terminal; add Go `bin` to PATH |
 | `database: ... connection refused` | Start `docker compose up -d`; confirm port 5432 |
 | Admin login fails with network error | API not running; or CORS / proxy — use Vite `npm run dev` so `/api` is proxied |
-| `invalid credentials` | Use `ADMIN` or `9999999999` and `ChangeMe@123` on a seeded database |
+| `invalid credentials` | Use the employee code or mobile number and password configured for the initial admin |
 | Flutter cannot reach API | Emulator needs `10.0.2.2`, not `localhost` |
 | Duplicate earnings | Approvals are idempotent; check you are not using a fresh DB with the same site assigned twice under a new assignment version after cancel |
 

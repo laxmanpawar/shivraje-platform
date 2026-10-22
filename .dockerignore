@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+**/.env
+**/.env.*
+**/node_modules
+**/dist
+**/build
+**/.dart_tool
+**/*.xlsx
+**/*.csv
+.vscode
+.idea

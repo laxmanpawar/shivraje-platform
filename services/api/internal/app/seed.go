@@ -1,7 +1,9 @@
 package app
 
 import (
+	"fmt"
 	"log"
+	"strings"
 
 	"github.com/shivraje/platform/api/internal/auth"
 	"github.com/shivraje/platform/api/internal/models"
@@ -9,7 +11,14 @@ import (
 	"gorm.io/gorm"
 )
 
-func Seed(st *store.Store) error {
+type SeedAdmin struct {
+	EmployeeCode string
+	Mobile       string
+	FullName     string
+	Password     string
+}
+
+func Seed(st *store.Store, admin SeedAdmin) error {
 	var n int64
 	if err := st.DB.Model(&models.User{}).Count(&n).Error; err != nil {
 		return err
@@ -17,21 +26,25 @@ func Seed(st *store.Store) error {
 	if n > 0 {
 		return nil
 	}
-	hash, err := auth.HashPassword("ChangeMe@123")
+	if strings.TrimSpace(admin.EmployeeCode) == "" || strings.TrimSpace(admin.Mobile) == "" ||
+		strings.TrimSpace(admin.FullName) == "" || len(admin.Password) < 12 {
+		return fmt.Errorf("SEED requires SEED_ADMIN_CODE, SEED_ADMIN_MOBILE, SEED_ADMIN_NAME, and a SEED_ADMIN_PASSWORD of at least 12 characters")
+	}
+	hash, err := auth.HashPassword(admin.Password)
 	if err != nil {
 		return err
 	}
 	err = st.DB.Transaction(func(tx *gorm.DB) error {
 		owner := models.User{
-			EmployeeCode: "ADMIN", Mobile: "9999999999", PasswordHash: hash,
-			FullName: "Shivraje Owner", Role: "owner", IsActive: true,
+			EmployeeCode: admin.EmployeeCode, Mobile: admin.Mobile, PasswordHash: hash,
+			FullName: admin.FullName, Role: "admin", IsActive: true,
 		}
 		if err := tx.Create(&owner).Error; err != nil {
 			return err
 		}
 		if err := tx.Create(&models.Employee{
-			UserID: &owner.ID, EmployeeCode: "ADMIN", FullName: "Shivraje Owner",
-			Mobile: "9999999999", WorkerRole: "office", IsActive: true,
+			UserID: &owner.ID, EmployeeCode: admin.EmployeeCode, FullName: admin.FullName,
+			Mobile: admin.Mobile, WorkerRole: "office", IsActive: true,
 		}).Error; err != nil {
 			return err
 		}
@@ -60,6 +73,6 @@ func Seed(st *store.Store) error {
 	if err != nil {
 		return err
 	}
-	log.Println("seeded owner ADMIN / 9999999999 password ChangeMe@123")
+	log.Printf("seeded initial admin account %q", admin.EmployeeCode)
 	return nil
 }

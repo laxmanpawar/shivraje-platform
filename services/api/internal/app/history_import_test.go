@@ -5,8 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glebarez/sqlite"
 	"github.com/shivraje/platform/api/internal/models"
 	"github.com/xuri/excelize/v2"
+	"gorm.io/gorm"
 )
 
 func TestHistorySiteDetailsFromRowMapsExpandedColumns(t *testing.T) {
@@ -70,6 +72,28 @@ func TestBuildEmployeeRowsUsesEmployeesSheetValues(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].code != "EMP-01" || got[0].name != "Custom Employee" {
 		t.Fatalf("employee rows = %#v, want only workbook-provided employee", got)
+	}
+}
+
+func TestFindHistoryAdminAcceptsAdminRole(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open in-memory database: %v", err)
+	}
+	if err := db.Exec("CREATE TABLE users (id TEXT PRIMARY KEY, role TEXT NOT NULL)").Error; err != nil {
+		t.Fatalf("create users table: %v", err)
+	}
+	adminID := "a1ec7a06-ac52-407a-9b3b-8ce26b305e52"
+	if err := db.Exec("INSERT INTO users (id, role) VALUES (?, ?)", adminID, "admin").Error; err != nil {
+		t.Fatalf("insert admin: %v", err)
+	}
+
+	got, err := findHistoryAdmin(db)
+	if err != nil {
+		t.Fatalf("findHistoryAdmin error: %v", err)
+	}
+	if got.ID.String() != adminID || got.Role != "admin" {
+		t.Fatalf("admin = %s (%s), want %s (admin)", got.ID, got.Role, adminID)
 	}
 }
 

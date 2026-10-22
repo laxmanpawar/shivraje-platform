@@ -133,9 +133,9 @@ func ImportHistory(db *gorm.DB, path string) (HistoryResult, error) {
 		return res, err
 	}
 
-	var owner models.User
-	if err := db.Where("role = ?", "owner").First(&owner).Error; err != nil {
-		return res, fmt.Errorf("owner user required: %w", err)
+	admin, err := findHistoryAdmin(db)
+	if err != nil {
+		return res, fmt.Errorf("admin user required: %w", err)
 	}
 	var version models.RateTemplateVersion
 	if err := db.Where("is_current = ?", true).First(&version).Error; err != nil {
@@ -252,7 +252,7 @@ func ImportHistory(db *gorm.DB, path string) (HistoryResult, error) {
 				if len(shares) == 0 {
 					continue
 				}
-				createdAsg, updatedAsg, err := applyHistoryWages(tx, &site, version.ID, owner.ID, shares, details.when)
+				createdAsg, updatedAsg, err := applyHistoryWages(tx, &site, version.ID, admin.ID, shares, details.when)
 				if err != nil {
 					return err
 				}
@@ -472,6 +472,14 @@ func markHistoryCompleted(tx *gorm.DB, site *models.Site) error {
 		return nil
 	}
 	return transition(tx, site, "COMPLETED", "historical import")
+}
+
+func findHistoryAdmin(db *gorm.DB) (models.User, error) {
+	var admin models.User
+	err := db.Where("role IN ?", []string{"admin", "owner"}).
+		Order("CASE WHEN role = 'admin' THEN 0 ELSE 1 END").
+		First(&admin).Error
+	return admin, err
 }
 
 func loadHistoryDirectory(f *excelize.File) ([]directoryEmployee, error) {

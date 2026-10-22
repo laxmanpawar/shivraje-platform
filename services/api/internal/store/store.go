@@ -30,6 +30,9 @@ func Connect(cfg config.Config) (*Store, error) {
 	if err := db.AutoMigrate(models.All()...); err != nil {
 		return nil, fmt.Errorf("automigrate: %w", err)
 	}
+	if err := syncUserRoleConstraint(db); err != nil {
+		return nil, fmt.Errorf("user role constraint: %w", err)
+	}
 	for _, index := range []struct {
 		model any
 		name  string
@@ -47,6 +50,22 @@ func Connect(cfg config.Config) (*Store, error) {
 		return nil, fmt.Errorf("schema: %w", err)
 	}
 	return &Store{DB: db}, nil
+}
+
+func syncUserRoleConstraint(db *gorm.DB) error {
+	if db.Dialector.Name() != "postgres" {
+		return nil
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check").Error; err != nil {
+			return err
+		}
+		return tx.Exec(`
+			ALTER TABLE users
+			ADD CONSTRAINT users_role_check
+			CHECK (role IN ('admin', 'owner', 'coordinator', 'accountant', 'installer', 'helper'))
+		`).Error
+	})
 }
 
 func dialect(cfg config.Config) (gorm.Dialector, error) {
