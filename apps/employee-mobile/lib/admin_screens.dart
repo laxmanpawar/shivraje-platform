@@ -1965,8 +1965,6 @@ class EmployeesScreen extends StatefulWidget {
               },
             );
   }
-}
-
   class FinanceScreen extends StatefulWidget {
     const FinanceScreen({super.key});
     @override

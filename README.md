@@ -53,60 +53,95 @@ Admin approval is the only event that posts earnings. Helper wages use one share
 
 ## Docker deployment with a public domain
 
-The Compose deployment builds the Go API and admin frontend, runs PostgreSQL on a
-private Compose network, and uses Caddy to serve the frontend and obtain HTTPS
-certificates automatically for the configured public domain.
+The production Compose stack pulls versioned API and admin-web images from
+Docker Hub, runs PostgreSQL, and uses Caddy to serve the frontend and obtain
+HTTPS certificates automatically.
 
-1. Point the domain's DNS A/AAAA records at the server and allow inbound TCP
-   ports 80 and 443 plus UDP 443 in its firewall/security group.
-2. Copy `.env.example` to `.env`; set `PUBLIC_DOMAIN`, unique database
-   credentials, and a unique `JWT_SECRET` (at least 32 characters). Use
-   URL-safe alphanumeric database passwords, for example `openssl rand -hex 32`.
-3. For the first boot only, set `SEED=true` and provide
-   `SEED_ADMIN_CODE`, `SEED_ADMIN_MOBILE`, `SEED_ADMIN_NAME`, and a
-   `SEED_ADMIN_PASSWORD` of at least 12 characters.
-4. Run `docker compose up --build -d`. After the first admin account has been
-   created, set `SEED=false`, remove the `SEED_ADMIN_*` values from `.env`, and
-   run `docker compose up -d`.
-5. Open `https://<PUBLIC_DOMAIN>` and sign in with the configured admin credentials.
+### Continuous integration and image publishing
 
-PostgreSQL is not published on a host port. Persistent database and Caddy
-certificate data are stored in named Docker volumes. Back up the PostgreSQL
-volume/database regularly; do not delete volumes when upgrading the deployment.
+The **CI** GitHub Actions workflow runs API tests and vet, builds the admin web
+app, analyzes the Flutter app, and builds both Docker images. Pull requests
+build and validate images without publishing them. Successful runs on `main`
+publish `shivraje-api` and `shivraje-admin-web` with their independent versions
+from `services/api/VERSION` and `apps/admin-web/VERSION`, a commit-SHA tag, and
+`latest`.
+
+Before merging a release, update the relevant `VERSION` file(s). Configure these
+repository Actions secrets:
+
+- `DOCKERHUB_USERNAME`: Docker Hub account that owns the image repositories.
+- `DOCKERHUB_TOKEN`: Docker Hub access token with permission to push and pull.
+
+### Continuous deployment
+
+The **Deploy** workflow is manually started from GitHub Actions and accepts an
+API version and a frontend version, so either application can be deployed
+independently. It connects to the Linux host over SSH, updates the Compose
+deployment in `/opt/shivraje`, pulls the selected image tags, and waits for the
+services to become healthy.
+
+Create a GitHub Actions environment named `production`. Configure these
+environment variables:
+
+- `DEPLOY_HOST`: Linux server IP address or hostname.
+- `DEPLOY_USER`: SSH user with permission to run Docker Compose.
+- `DEPLOY_KNOWN_HOSTS`: pinned SSH host-key entry for the server. Verify the
+  fingerprint with the hosting provider before saving it; do not trust an
+  unverified `ssh-keyscan` result.
+- `PUBLIC_DOMAIN`: DNS name pointed at the server (hostname only, no scheme).
+
+Configure these environment secrets:
+
+- `DEPLOY_SSH_KEY`: private key for the deployment user.
+- `BOOTSTRAP_ADMIN_CODE`, `BOOTSTRAP_ADMIN_MOBILE`, `BOOTSTRAP_ADMIN_NAME`,
+  and `BOOTSTRAP_ADMIN_PASSWORD`: initial account values, required only for
+  the first deployment. The password must be at least 12 characters.
+
+The workflow generates a unique database password and JWT secret on the server
+on first deployment and stores them in `/opt/shivraje/.env` with restrictive
+permissions. It seeds the initial administrator once, then disables seeding and
+removes the bootstrap credentials from that server-side file. Remove the
+`BOOTSTRAP_ADMIN_*` GitHub environment secrets after the first successful
+deployment.
+
+The server must have Docker Engine and Docker Compose v2 installed, allow inbound
+TCP 80/443 and UDP 443, and have DNS pointed at it. The workflow authenticates
+to Docker Hub for pulls and removes its temporary registry credentials after
+each deployment. PostgreSQL and Caddy data are stored in named Docker volumes;
+back up the database regularly and do not remove volumes during upgrades.
 
 The employee Flutter app is not included in this web deployment; configure its
 API URL to `https://<PUBLIC_DOMAIN>/api/v1` when building it.
 
-### Build and push Docker Hub images
+### Manual Docker deployment
 
-Set the independent semantic versions in `services/api/VERSION` and
-`apps/admin-web/VERSION`, then run the Bash script from Git Bash, WSL, or a
-Linux/macOS shell. The script fingerprints each image's build inputs and skips
-images that have already been published unchanged. It builds and pushes changed
-images with their respective version tags and `latest`. The default Docker Hub
-username is `laxmanpawar`.
+The root `docker-compose.yml` references published images. To deploy manually,
+create a `.env` beside it with `DOCKERHUB_USERNAME`, `API_VERSION`,
+`FRONTEND_VERSION`, `PUBLIC_DOMAIN`, `POSTGRES_USER`, `POSTGRES_DB`,
+`POSTGRES_PASSWORD`, and `JWT_SECRET`; set the initial `SEED_ADMIN_*` values
+and `SEED=true` only for first boot. Then run `docker compose pull` and
+`docker compose up -d`. After the initial admin account is created, set
+`SEED=false`, remove the `SEED_ADMIN_*` entries, and run `docker compose up -d`.
+
+### Local/manual Docker Hub publishing
+
+For local publishing, set the independent semantic versions in
+`services/api/VERSION` and `apps/admin-web/VERSION`, then run the Bash script
+from Git Bash, WSL, or a Linux/macOS shell. The script fingerprints each image's
+build inputs and skips images already published unchanged.
 
 ```bash
-docker login -u laxmanpawar
-bash scripts/publish-images.sh
+docker login -u YOUR_DOCKERHUB_USERNAME
+bash scripts/publish-images.sh YOUR_DOCKERHUB_USERNAME
 ```
 
-To use another Docker Hub username or target architecture:
+To use another Docker Hub target architecture:
 
 ```bash
 bash scripts/publish-images.sh YOUR_DOCKERHUB_USERNAME linux/arm64
 ```
 
 Use `--no-push` to build changed images locally without pushing them. Their
-build state is recorded separately, so a later normal run can push the local
-images without rebuilding. The state is stored in the ignored local
-`.image-publish-state` file.
-
-```bash
-bash scripts/publish-images.sh --no-push
-```
-
-The platform defaults to `linux/amd64`; use `linux/arm64` for ARM-based
-instances. Set the Compose `api` and `frontend` image references to the
-versioned image names printed by the script, then run `docker compose pull` and
-`docker compose up -d` on the deployment host.
+build state is recorded separately in the ignored `.image-publish-state` file.
+The script defaults to `linux/amd64`; the GitHub Actions workflow currently
+publishes `linux/amd64` images.

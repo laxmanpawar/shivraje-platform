@@ -1,11 +1,21 @@
 import { useState } from "react";
 
-export type Theme = "blue" | "pink";
+export const themes = [
+  { value: "blue", label: "Blue" },
+  { value: "pink", label: "Pink" },
+] as const;
+
+export type Theme = (typeof themes)[number]["value"];
 
 const THEME_KEY = "admin-web-theme";
 
+export function isTheme(value: string): value is Theme {
+  return themes.some((theme) => theme.value === value);
+}
+
 export function getTheme(): Theme {
-  return localStorage.getItem(THEME_KEY) === "blue" ? "blue" : "pink";
+  const savedTheme = localStorage.getItem(THEME_KEY);
+  return savedTheme && isTheme(savedTheme) ? savedTheme : "blue";
 }
 
 export function applyTheme(theme: Theme) {
@@ -16,11 +26,10 @@ export function applyTheme(theme: Theme) {
 export function useTheme() {
   const [theme, setTheme] = useState<Theme>(getTheme);
 
-  function toggleTheme() {
-    const nextTheme = theme === "pink" ? "blue" : "pink";
+  function selectTheme(nextTheme: Theme) {
     applyTheme(nextTheme);
     setTheme(nextTheme);
   }
 
-  return { theme, toggleTheme };
+  return { theme, selectTheme };
 }

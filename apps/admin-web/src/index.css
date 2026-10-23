@@ -458,7 +458,6 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
   place-items: center;
   padding: 32px 24px;
 }
-.login-panel > .theme-toggle { position: absolute; top: 16px; right: 16px; z-index: 1; }
 .login-card { width: min(420px, 100%); background: var(--color-surface); padding: 36px 32px; border-radius: var(--radius-xl); box-shadow: var(--shadow); border: 2px solid var(--color-card-border); }
 .login-card h2 { margin: 0 0 6px; color: var(--ink); font-size: 24px; }
 .login-card .btn { width: 100%; margin-top: 6px; }
@@ -622,22 +621,9 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .dt-card .dt-paging .dt-paging-button.current { background: var(--navy) !important; color: var(--color-text-inverse) !important; }
 .dt-card .dt-info { color: var(--muted); font-size: 12px; }
 
-.theme-toggle { white-space: nowrap; }
 .settings-preference { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .settings-preference p { margin: 6px 0; }
-.settings-preference .theme-toggle { flex: 0 0 auto; }
-.settings-current { color: var(--color-text-muted); font-size: 12px; text-transform: capitalize; }
-.theme-swatch {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  flex: 0 0 auto;
-  border-radius: var(--radius-pill);
-  border: 2px solid currentColor;
-  background: var(--color-brand);
-}
-.theme-swatch-blue { background: #0d4cb5; }
-.theme-swatch-pink { background: #c137a2; }
+.settings-preference .field { min-width: 180px; }
 
 @media (min-width: 861px) {
   .mobile-nav-close { display: none; }

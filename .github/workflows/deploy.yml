@@ -1,0 +1,166 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_version:
+        description: Published API image version (for example 1.0.0)
+        required: true
+        type: string
+      frontend_version:
+        description: Published admin web image version (for example 1.0.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy selected image versions
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check out deployment files
+        uses: actions/checkout@v4
+
+      - name: Validate deployment configuration
+        env:
+          API_VERSION: ${{ inputs.api_version }}
+          FRONTEND_VERSION: ${{ inputs.frontend_version }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          PUBLIC_DOMAIN: ${{ vars.PUBLIC_DOMAIN }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$API_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "API version must be semantic, for example 1.2.3" >&2; exit 1; }
+          [[ "$FRONTEND_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Frontend version must be semantic, for example 1.2.3" >&2; exit 1; }
+          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_KNOWN_HOSTS PUBLIC_DOMAIN DOCKERHUB_USERNAME DOCKERHUB_TOKEN DEPLOY_SSH_KEY; do
+            [[ -n "${!name}" ]] || { echo "Missing production variable/secret: $name" >&2; exit 1; }
+          done
+          [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "DEPLOY_HOST must be a hostname or IP address." >&2; exit 1; }
+          [[ "$DEPLOY_USER" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]] || { echo "DEPLOY_USER contains unsupported characters." >&2; exit 1; }
+          [[ "$DOCKERHUB_USERNAME" =~ ^[a-z0-9]+([._-][a-z0-9]+)*$ ]] || { echo "DOCKERHUB_USERNAME is invalid." >&2; exit 1; }
+          [[ "$DOCKERHUB_TOKEN" != *$'\n'* ]] || { echo "DOCKERHUB_TOKEN must not contain a newline." >&2; exit 1; }
+          [[ "$PUBLIC_DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "PUBLIC_DOMAIN must be a hostname without a scheme or path" >&2; exit 1; }
+
+      - name: Prepare SSH
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/deploy_key"
+          chmod 600 "$HOME/.ssh/deploy_key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
+          printf 'REMOTE_DIR=/tmp/shivraje-deploy-%s\n' "$GITHUB_RUN_ID" >> "$GITHUB_ENV"
+
+      - name: Prepare bootstrap credentials
+        env:
+          BOOTSTRAP_ADMIN_CODE: ${{ secrets.BOOTSTRAP_ADMIN_CODE }}
+          BOOTSTRAP_ADMIN_MOBILE: ${{ secrets.BOOTSTRAP_ADMIN_MOBILE }}
+          BOOTSTRAP_ADMIN_NAME: ${{ secrets.BOOTSTRAP_ADMIN_NAME }}
+          BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.BOOTSTRAP_ADMIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$BOOTSTRAP_ADMIN_CODE" && -z "$BOOTSTRAP_ADMIN_MOBILE" && -z "$BOOTSTRAP_ADMIN_NAME" && -z "$BOOTSTRAP_ADMIN_PASSWORD" ]]; then
+            echo "No bootstrap credentials supplied; suitable for an existing deployment."
+            exit 0
+          fi
+          for name in BOOTSTRAP_ADMIN_CODE BOOTSTRAP_ADMIN_MOBILE BOOTSTRAP_ADMIN_NAME BOOTSTRAP_ADMIN_PASSWORD; do
+            [[ -n "${!name}" ]] || { echo "If supplied, all bootstrap secrets are required; missing $name" >&2; exit 1; }
+            [[ "${!name}" != *$'\n'* ]] || { echo "$name must not contain a newline" >&2; exit 1; }
+          done
+          [[ ${#BOOTSTRAP_ADMIN_PASSWORD} -ge 12 ]] || { echo "BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters" >&2; exit 1; }
+          python - <<'PY'
+          import os
+          import shlex
+          from pathlib import Path
+
+          keys = (
+              "BOOTSTRAP_ADMIN_CODE",
+              "BOOTSTRAP_ADMIN_MOBILE",
+              "BOOTSTRAP_ADMIN_NAME",
+              "BOOTSTRAP_ADMIN_PASSWORD",
+          )
+          path = Path(os.environ["RUNNER_TEMP"]) / "bootstrap.env"
+          path.write_text("".join(f"{key}={shlex.quote(os.environ[key])}\n" for key in keys), encoding="utf-8")
+          path.chmod(0o600)
+          PY
+
+      - name: Prepare Docker Hub credentials
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import shlex
+          from pathlib import Path
+
+          keys = ("DOCKERHUB_USERNAME", "DOCKERHUB_TOKEN")
+          path = Path(os.environ["RUNNER_TEMP"]) / "registry.env"
+          path.write_text("".join(f"{key}={shlex.quote(os.environ[key])}\n" for key in keys), encoding="utf-8")
+          path.chmod(0o600)
+          PY
+
+      - name: Copy deployment files
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/deploy_key" "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -m 700 -p '$REMOTE_DIR'"
+          scp -i "$HOME/.ssh/deploy_key" docker-compose.yml scripts/deploy-compose.sh "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_DIR/"
+          if [[ -f "$RUNNER_TEMP/bootstrap.env" ]]; then
+            scp -i "$HOME/.ssh/deploy_key" "$RUNNER_TEMP/bootstrap.env" "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_DIR/bootstrap.env"
+          fi
+          scp -i "$HOME/.ssh/deploy_key" "$RUNNER_TEMP/registry.env" "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_DIR/registry.env"
+
+      - name: Deploy over SSH
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PATH: /opt/shivraje
+          API_VERSION: ${{ inputs.api_version }}
+          FRONTEND_VERSION: ${{ inputs.frontend_version }}
+          PUBLIC_DOMAIN: ${{ vars.PUBLIC_DOMAIN }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          set -euo pipefail
+          printf -v remote_command '%q ' \
+            "$REMOTE_DIR/deploy-compose.sh" \
+            "$REMOTE_DIR" \
+            "$DEPLOY_PATH" \
+            "$API_VERSION" \
+            "$FRONTEND_VERSION" \
+            "$PUBLIC_DOMAIN" \
+            "$DOCKERHUB_USERNAME"
+          ssh -i "$HOME/.ssh/deploy_key" "$DEPLOY_USER@$DEPLOY_HOST" "bash $remote_command"
+
+      - name: Remove temporary deployment files from server
+        if: always()
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+        run: |
+          if [[ -f "$HOME/.ssh/deploy_key" && -f "$HOME/.ssh/known_hosts" && -n "${DEPLOY_HOST:-}" && -n "${DEPLOY_USER:-}" && -n "${REMOTE_DIR:-}" ]]; then
+            ssh -i "$HOME/.ssh/deploy_key" "$DEPLOY_USER@$DEPLOY_HOST" \
+              "rm -f '$REMOTE_DIR/docker-compose.yml' '$REMOTE_DIR/deploy-compose.sh' '$REMOTE_DIR/bootstrap.env' '$REMOTE_DIR/registry.env'; rmdir '$REMOTE_DIR' 2>/dev/null || true" || true
+          fi
+
+      - name: Remove temporary SSH material
+        if: always()
+        run: rm -f "$HOME/.ssh/deploy_key" "$HOME/.ssh/known_hosts" "$RUNNER_TEMP/bootstrap.env" "$RUNNER_TEMP/registry.env"
